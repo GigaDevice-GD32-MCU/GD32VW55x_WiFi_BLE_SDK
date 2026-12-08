@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -217,6 +217,10 @@ static void app_key_display_req_hdlr(ble_gap_tk_req_ind_t *p_ind)
 
     if ((app_sec_env.pin_code != APP_SEC_INVALID_PIN_CODE) && (app_sec_env.pin_code <= 999999)) {
         pin_code = app_sec_env.pin_code;
+    }
+
+    if (app_sec_cb.key_display) {
+        app_sec_cb.key_display(p_ind->conn_idx, pin_code);
     }
 
     dbg_print(NOTICE, "pin code %d\r\n", pin_code);
@@ -466,6 +470,10 @@ static void app_pairing_success_hdlr(ble_sec_pairing_success_t *p_info)
     if (app_sec_cb.authen_cmpl) {
         app_sec_cb.authen_cmpl(p_info->conidx, BLE_ERR_NO_ERROR);
     }
+
+    if (p_info->encrypted && app_sec_cb.encrypted) {
+        app_sec_cb.encrypted(p_info->conidx);
+    }
 }
 
 /*!
@@ -585,6 +593,10 @@ static void app_encrypted_hdlr(ble_sec_encrypt_info_t *p_info)
         if (p_device->role == BLE_SLAVE) {
             ble_conn_peer_version_get(p_device->conn_idx);
             ble_conn_peer_feats_get(p_device->conn_idx);
+        }
+
+        if (app_sec_cb.encrypted) {
+            app_sec_cb.encrypted(p_info->param.conn_idx);
         }
     }
 }

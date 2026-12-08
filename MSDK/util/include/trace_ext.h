@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -118,6 +118,8 @@ typedef enum
     MODULE_KE                       = 54,
     MODULE_IP                       = 55,
     MODULE_AES                      = 56,
+
+    MODULE_MESH                     = 57,
 
     MODULE_EVT_TS                   = 63,
     MODULE_NUM                      = 64

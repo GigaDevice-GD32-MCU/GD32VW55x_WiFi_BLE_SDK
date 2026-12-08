@@ -50,6 +50,8 @@
 static void
 util_write_byte(uint8_t **buffer, size_t *buf_size, uint8_t value) {
   assert(*buf_size >= 1);
+  if (*buf_size < 1)
+    return;
   (*buf_size)--;
   **buffer = value;
   (*buffer)++;
@@ -81,6 +83,8 @@ oscore_cbor_put_text(uint8_t **buffer,
   uint8_t *pt = *buffer;
   size_t nb = oscore_cbor_put_unsigned(buffer, buf_size, text_len);
   assert(*buf_size >= text_len);
+  if (*buf_size < text_len)
+    return nb;
   (*buf_size) -= text_len;
   *pt = (*pt | 0x60);
   memcpy(*buffer, text, text_len);
@@ -104,9 +108,12 @@ oscore_cbor_put_bytes(uint8_t **buffer,
   uint8_t *pt = *buffer;
   size_t nb = oscore_cbor_put_unsigned(buffer, buf_size, bytes_len);
   assert(*buf_size >= bytes_len);
+  if (*buf_size < bytes_len)
+    return nb;
   (*buf_size) -= bytes_len;
   *pt = (*pt | 0x40);
-  memcpy(*buffer, bytes, bytes_len);
+  if (bytes_len)
+    memcpy(*buffer, bytes, bytes_len);
   (*buffer) += bytes_len;
   return nb + bytes_len;
 }
@@ -168,6 +175,8 @@ size_t
 oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
   if (value < 0x18) { /* small value half a byte */
     assert(*buf_size >= 1);
+    if (*buf_size < 1)
+      return 0;
     (*buf_size)--;
     (**buffer) = (uint8_t)value;
     (*buffer)++;
@@ -175,6 +184,8 @@ oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
   } else if ((value > 0x17) && (value < 0x100)) {
     /* one byte uint8_t  */
     assert(*buf_size >= 2);
+    if (*buf_size < 2)
+      return 0;
     (*buf_size) -= 2;
     (**buffer) = (0x18);
     *buffer = (*buffer) + 2;
@@ -183,6 +194,8 @@ oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
   } else if ((value > 0xff) && (value < 0x10000)) {
     /* 2 bytes uint16_t     */
     assert(*buf_size >= 3);
+    if (*buf_size < 3)
+      return 0;
     (*buf_size) -= 3;
     (**buffer) = (0x19);
     *buffer = (*buffer) + 3;
@@ -191,6 +204,8 @@ oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
   } else if ((value > 0xffff) && (value < 0x100000000)) {
     /* 4 bytes uint32_t   */
     assert(*buf_size >= 5);
+    if (*buf_size < 5)
+      return 0;
     (*buf_size) -= 5;
     (**buffer) = (0x1a);
     *buffer = (*buffer) + 5;
@@ -199,6 +214,8 @@ oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
   } else { /*if(value > 0xffffffff)*/
     /* 8 bytes uint64_t  */
     assert(*buf_size >= 9);
+    if (*buf_size < 9)
+      return 0;
     (*buf_size) -= 9;
     (**buffer) = (0x1b);
     *buffer = (*buffer) + 9;
@@ -209,16 +226,16 @@ oscore_cbor_put_unsigned(uint8_t **buffer, size_t *buf_size, uint64_t value) {
 
 static uint8_t
 get_byte(const uint8_t **buffer, size_t *buf_len) {
-#if NDEBUG
   (void)buf_len;
-#endif /* NDEBUG */
-  assert((*buf_len) > 0);
+  if (*buf_len == 0)
+    return 0;
   return (*buffer)[0];
 }
 
 static uint8_t
 get_byte_inc(const uint8_t **buffer, size_t *buf_len) {
-  assert((*buf_len) > 0);
+  if (*buf_len < 1)
+    return 0;
   (*buf_len)--;
   return ((*buffer)++)[0];
 }
@@ -338,6 +355,8 @@ oscore_cbor_get_string_array(const uint8_t **data, size_t *buf_len,
 
   uint8_t elem = oscore_cbor_get_next_element(data, buf_len);
   *len = oscore_cbor_get_element_size(data, buf_len);
+  if (*len > *buf_len)
+    return 1;
   *result = NULL;
   void *rs = coap_malloc_type(COAP_STRING, *len);
   *result = (uint8_t *)rs;
@@ -374,6 +393,8 @@ oscore_cbor_skip_value(const uint8_t **data, size_t *buf_len) {
   case CBOR_UNSIGNED_INTEGER:
   case CBOR_NEGATIVE_INTEGER:
     assert((*buf_len) >= num);
+    if (*buf_len < num)
+      return 0;
     *buf_len -= num;
     *data = *data + num;
     size = num;
@@ -383,6 +404,8 @@ oscore_cbor_skip_value(const uint8_t **data, size_t *buf_len) {
     size = num;
     size += oscore_cbor_get_element_size(data, buf_len);
     assert((*buf_len) >= (size - num));
+    if (*buf_len < size - num)
+      return 0;
     *buf_len -= (size - num);
     (*data) = (*data) + size - num;
     break;
@@ -402,6 +425,8 @@ oscore_cbor_skip_value(const uint8_t **data, size_t *buf_len) {
     break;
   case CBOR_TAG:
     assert((*buf_len) >= 1);
+    if (*buf_len < 1)
+      return 0;
     *buf_len -= 1;
     (*data)++;
     size = 1;

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -47,6 +47,11 @@ OF SUCH DAMAGE.
 #include "crypto.h"
 #include "random.h"
 #include "tls/asn1.h"
+
+static int mbedtls_rand(void *rng_state, unsigned char *output, size_t len )
+{
+	return random_get_bytes(output, len);
+}
 
 struct crypto_bignum {
 	mbedtls_mpi mpi;
@@ -229,12 +234,22 @@ int crypto_bignum_exptmod(const struct crypto_bignum *a,
 			  const struct crypto_bignum *c,
 			  struct crypto_bignum *d)
 {
-	// Only a odd modulus supported but should be ok as it is always called
-	// with prime number as modulus
-	if (mbedtls_mpi_exp_mod(&d->mpi, &a->mpi, &b->mpi, &c->mpi, NULL))
-		return -1;
+	mbedtls_mpi tmp;
+	int ret = -1;
 
-	return 0;
+	// Only a odd modulus supported but should be ok as it is always called
+	// with prime number as modulus.
+	// The result is computed in a temporary: callers (e.g. SAE SSWU) pass
+	// the exponent or the base as the result, and mbedtls_mpi_exp_mod() does
+	// not support the result aliasing its inputs (it silently returns a wrong
+	// value).
+	mbedtls_mpi_init(&tmp);
+	if (mbedtls_mpi_exp_mod(&tmp, &a->mpi, &b->mpi, &c->mpi, NULL) == 0 &&
+	    mbedtls_mpi_copy(&d->mpi, &tmp) == 0)
+		ret = 0;
+	mbedtls_mpi_free(&tmp);
+
+	return ret;
 }
 
 /**
@@ -801,7 +816,7 @@ int crypto_ec_point_mul(struct crypto_ec *e, const struct crypto_ec_point *p,
 			struct crypto_ec_point *res)
 {
 	if (mbedtls_ecp_mul(&e->group, &res->point, &b->mpi, &p->point,
-			    NULL, NULL))
+			    mbedtls_rand, NULL))
 		return -1;
 
 	return 0;
@@ -1069,11 +1084,6 @@ struct crypto_ecdh
 	struct crypto_ec_key *key;
 	bool ephemeral_key;
 };
-
-static int mbedtls_rand(void *rng_state, unsigned char *output, size_t len )
-{
-	return random_get_bytes(output, len);
-}
 
 /**
  * crypto_ecdh_init - Initialize elliptic curve diffie–hellman context
@@ -2193,7 +2203,7 @@ int crypto_pkcs5_pbkdf2_hmac(int alg,
                               const unsigned char *password,
                               size_t plen, const unsigned char *salt, size_t slen,
                               unsigned int iteration_count,
-                              uint32_t key_length, unsigned char *output)
+                              size_t key_length, unsigned char *output)
 {
     const mbedtls_md_info_t *md_info;
     mbedtls_md_type_t md_type;

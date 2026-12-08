@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -46,6 +46,50 @@ OF SUCH DAMAGE.
 #include "dhcpd.h"
 #include "nvds_flash.h"
 #include "gd32vw55x_platform.h"
+#include "wifi_nan_usd.h"
+
+static void wifi_netlink_sta_cfg_sync_from_macif(int vif_idx)
+{
+    struct wifi_vif_tag *wvif = vif_idx_to_wvif(vif_idx);
+    struct mac_vif_status vif_status;
+
+    if ((wvif == NULL) || (wvif->wvif_type != WVIF_STA))
+        return;
+
+    if (macif_vif_status_get(vif_idx, &vif_status))
+        return;
+
+    if ((vif_status.type != VIF_STA) || !vif_status.sta.active)
+        return;
+
+    sys_memcpy(wvif->sta.cfg.bssid, (const uint8_t *)vif_status.sta.bssid.array, WIFI_ALEN);
+    if (vif_status.chan.prim20_freq)
+        wvif->sta.cfg.channel = wifi_freq_to_channel(vif_status.chan.prim20_freq);
+#if 0
+    if (vif_status.sta.ssid.length) {
+        uint8_t ssid_len = vif_status.sta.ssid.length;
+
+        if (ssid_len >= sizeof(wvif->sta.cfg.ssid))
+            ssid_len = sizeof(wvif->sta.cfg.ssid) - 1;
+
+        sys_memset(wvif->sta.cfg.ssid, 0, sizeof(wvif->sta.cfg.ssid));
+        sys_memcpy(wvif->sta.cfg.ssid, (const uint8_t *)vif_status.sta.ssid.array, ssid_len);
+        wvif->sta.cfg.ssid_len = ssid_len;
+    }
+#endif
+}
+
+static uint32_t wifi_netlink_supported_sta_akm(uint32_t akm)
+{
+#ifndef CFG_80211R
+    akm &= ~CO_BIT(MAC_AKM_FT_PSK);
+#ifdef MAC_AKM_FT_OVER_SAE
+    akm &= ~CO_BIT(MAC_AKM_FT_OVER_SAE);
+#endif
+#endif
+
+    return akm;
+}
 
 #ifdef CONFIG_WIFI_MESH_SMART
 #include "wifi_mesh_smart.h"
@@ -237,7 +281,9 @@ int wifi_netlink_status_print(void)
                 }
                 #endif
             }
-        } else if (wvif->wvif_type == WVIF_AP) {
+        }
+#ifdef CFG_SOFTAP
+        else if (wvif->wvif_type == WVIF_AP) {
             struct wifi_ip_addr_cfg ip_cfg;
             struct mac_addr cli_mac[CFG_STA_NUM];
             int cli_num;
@@ -306,6 +352,7 @@ int wifi_netlink_status_print(void)
         } else if (wvif->wvif_type == WVIF_UNKNOWN) {
             printf("\tUnknown\r\n");
         }
+#endif /* CFG_SOFTAP */
     }
 
     printf("\r\n");
@@ -342,13 +389,13 @@ void wifi_netlink_scan_result_print(int idx, struct mac_scan_result *result)
 
     if (result->akm & CO_BIT(MAC_AKM_NONE))
     {
-        netlink_printf("[OPEN]\n");
+        netlink_printf("[OPEN]\r\n");
         return;
     }
 
     if (result->akm == CO_BIT(MAC_AKM_PRE_RSN))
     {
-        netlink_printf("[WEP]\n");
+        netlink_printf("[WEP]\r\n");
         return;
     }
 
@@ -416,7 +463,7 @@ void wifi_netlink_scan_result_print(int idx, struct mac_scan_result *result)
             }
         }
     }
-    netlink_printf("]\n");
+    netlink_printf("]\r\n");
 }
 
 /*!
@@ -432,7 +479,7 @@ int wifi_netlink_scan_results_print(int vif_idx, void (*callback)(int, struct ma
     struct macif_scan_results *results;
     int idx;
 
-    results = (struct macif_scan_results *)sys_malloc(sizeof(struct macif_scan_results));
+    results = (struct macif_scan_results *)sys_zalloc(sizeof(struct macif_scan_results));
     if (NULL == results)
         return -1;
 
@@ -651,6 +698,10 @@ int wifi_netlink_joined_ap_load(int vif_idx)
     return 0;
 }
 
+static int wifi_netlink_scan_start(int vif_idx, uint8_t channel,
+                                   uint8_t *extra_ie, uint32_t extra_ie_len,
+                                   bool passive);
+
 /*!
     \brief      Config and start wifi scan
     \param[in]  vif_idx: index of the wifi vif
@@ -730,6 +781,35 @@ int wifi_netlink_scan_set_with_ssid(int vif_idx, char *ssid, uint8_t channel)
 int wifi_netlink_scan_set_with_extraie(int vif_idx, uint8_t channel,
                                   uint8_t *extra_ie, uint32_t extra_ie_len)
 {
+    return wifi_netlink_scan_start(vif_idx, channel, extra_ie, extra_ie_len, false);
+}
+
+/*!
+    \brief      Config and start wifi passive scan (no probe request sent)
+    \param[in]  vif_idx: index of the wifi vif
+    \param[in]  channel: channel to be scanned
+    \param[out] none
+    \retval     0 on success and != 0 if error occured.
+*/
+int wifi_netlink_scan_set_passive(int vif_idx, uint8_t channel)
+{
+    return wifi_netlink_scan_start(vif_idx, channel, NULL, 0, true);
+}
+
+/*!
+    \brief      Config and start wifi scan
+    \param[in]  vif_idx: index of the wifi vif
+    \param[in]  channel: channel to be scanned
+    \param[in]  extra_ie: extra ie to be put in probe request
+    \param[in]  extra_ie_len: the length of extra ie
+    \param[in]  passive: true for passive scan
+    \param[out] none
+    \retval     0 on success and != 0 if error occured.
+*/
+static int wifi_netlink_scan_start(int vif_idx, uint8_t channel,
+                                   uint8_t *extra_ie, uint32_t extra_ie_len,
+                                   bool passive)
+{
     struct macif_cmd_scan cmd;
     struct macif_cmd_resp resp;
     struct macif_scan_ssid ssid = {NULL, 0};
@@ -759,7 +839,7 @@ int wifi_netlink_scan_set_with_extraie(int vif_idx, uint8_t channel,
     cmd.no_cck = 0;
     cmd.ssid_cnt = 1;
     cmd.duration = 0;
-    cmd.passive = false;
+    cmd.passive = passive;
     cmd.sock = -1;
 
     if (macif_cmd_send(&cmd.hdr, &resp.hdr) ||
@@ -877,11 +957,11 @@ int wifi_netlink_ap_start(int vif_idx, struct ap_cfg *cfg)
     ip_cfg.ipv4.addr = PP_HTONL(LWIP_MAKEU32(192, 168, soft_ap_ip_segment, 1));
     ip_cfg.ipv4.mask = PP_HTONL(LWIP_MAKEU32(255, 255, 255, 0));
     ip_cfg.ipv4.gw = PP_HTONL(LWIP_MAKEU32(192, 168, soft_ap_ip_segment, 1));
-    wifi_set_vif_ip(vif_idx, &ip_cfg);
 #ifdef CONFIG_NAPT
     ip_cfg.ipv4.dns = PP_HTONL(LWIP_MAKEU32(114, 114, 114, 114));
     dhcpd_set_dns_server(PP_HTONL(LWIP_MAKEU32(114, 114, 114, 114)));
 #endif
+    wifi_set_vif_ip(vif_idx, &ip_cfg);
 
     /* 4. Set mac vif state */
     macif_vif_ap_state_set(vif_idx, AP_OPEN);
@@ -1362,6 +1442,7 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
     struct sta_cfg *sta_cfg;
     struct macif_cmd_resp resp;
     uint8_t wep_pwd[WPAS_WEP104_HEX_LEN];
+    uint8_t hex_pwd[WPAS_HEX_PASSPHRASE_LEN];
     int ret = -1, res;
     uint16_t mfp;
 
@@ -1387,6 +1468,7 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
         return WIFI_MGMT_CONN_NO_AP;
     }
     wifi_netlink_scan_result_print(vif_idx, &candidate);
+    candidate.akm = wifi_netlink_supported_sta_akm(candidate.akm);
 
     /* PCI_EN: Filter out OPEN/WEP encryption if pci_en=1 */
     if (sta_cfg->pci_en == 1) {
@@ -1403,6 +1485,21 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
                                                         | CO_BIT(MAC_AKM_8021X_SUITE_B_192))))
         || (cfg->passphrase_len == 0 && !(candidate.akm & (CO_BIT(MAC_AKM_NONE) | CO_BIT(MAC_AKM_OWE))))) {
         return WIFI_MGMT_CONN_NO_AP;
+    }
+
+    /* Check if passphrase is 64-char hex PSK for WPA/WPA2/WPA3 */
+    if (cfg->passphrase_len == WPAS_HEX_PASSPHRASE_LEN && candidate.akm != CO_BIT(MAC_AKM_PRE_RSN)) {
+        ret = util_hexstr2bin(cfg->passphrase, hex_pwd, WPAS_HEX_PASSPHRASE_LEN / 2);
+        if (ret == -1) {
+            netlink_printf("hex passphrase format error\r\n");
+            return WIFI_MGMT_CONN_UNSPECIFIED;
+        }
+        hex_pwd[WPAS_HEX_PASSPHRASE_LEN / 2] = '\0';
+        sys_memcpy(cfg->passphrase, hex_pwd, (WPAS_HEX_PASSPHRASE_LEN / 2 + 1));
+        cfg->passphrase_len = WPAS_HEX_PASSPHRASE_LEN / 2;
+        cfg->is_pmk = 1;  /* Mark as pre-shared PMK */
+    } else if (!(cfg->is_pmk && cfg->passphrase_len == WPAS_HEX_PASSPHRASE_LEN / 2)) {
+        cfg->is_pmk = 0;  /* Regular ASCII passphrase */
     }
 
     if (candidate.akm == CO_BIT(MAC_AKM_PRE_RSN)) {
@@ -1455,8 +1552,13 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
         sta_cfg->passphrase_len = cfg->passphrase_len;
         if (cfg->passphrase_len)
             sys_memcpy(sta_cfg->passphrase, cfg->passphrase, cfg->passphrase_len);
+        sta_cfg->is_pmk = cfg->is_pmk;
         sta_cfg->conn_with_bssid = cfg->conn_with_bssid;
         sys_memcpy(sta_cfg->bssid, cfg->bssid, WIFI_ALEN);
+        sta_cfg->rm_enabled = cfg->rm_enabled;
+        sta_cfg->btm_enabled = cfg->btm_enabled;
+        sta_cfg->mbo_enabled = cfg->mbo_enabled;
+        sta_cfg->ft_enabled = cfg->ft_enabled;
     }
 
     if (sta_cfg->flush_cache_req) {
@@ -1482,6 +1584,18 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
         sys_memcpy(sta_cfg->bssid, (uint8_t *)candidate.bssid.array, WIFI_ALEN);
     }
 
+#ifdef CFG_80211R
+    if (sta_cfg->ft_enabled && ((candidate.akm & CO_BIT(MAC_AKM_FT_PSK))
+#ifdef MAC_AKM_FT_OVER_SAE
+        || (candidate.akm & CO_BIT(MAC_AKM_FT_OVER_SAE))
+#endif
+       )) {
+        /* Keep local FT context in sync for subsequent roaming MDID checks. */
+        sys_memcpy(sta_cfg->md.mobility_domain, candidate.md_ie, MAC_INFOELT_MDE_MDID_LEN);
+        sta_cfg->md.ft_capab = (candidate.md_ie[MAC_MDE_ELMT_LEN - 1] & 0xFE);
+    }
+#endif
+
 #ifdef CONFIG_WPA3_PMK_CACHE_ENABLE
     /* Check if pmksa cached */
     if (((candidate.akm & CO_BIT(MAC_AKM_SAE))
@@ -1500,7 +1614,7 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
 #endif
 
 #ifdef CFG_80211R
-    if (candidate.akm & CO_BIT(MAC_AKM_FT_PSK)) {
+    if (sta_cfg->ft_enabled && (candidate.akm & CO_BIT(MAC_AKM_FT_PSK))) {
         wvif->sta.ft = sys_zalloc(sizeof(struct ft_params));
         if (wvif->sta.ft == NULL) {
             netlink_printf("wifi_netlink_connect_req: allocate ft_info failed.\r\n");
@@ -1758,6 +1872,7 @@ int wifi_netlink_msg_forward(int vif_idx, void *msg, bool from_wpa)
             if (ind->status_code == MACIF_STATUS_SUCCESS) {
                 mgmt_event = WIFI_MGMT_EVENT_ASSOC_SUCCESS;
                 wvif->sta.status_code = WLAN_STATUS_SUCCESS;
+                wifi_netlink_sta_cfg_sync_from_macif(vif_idx);
             } else {
                 if ((ind->status_code == WLAN_STATUS_INVALID_PMKID)
                     || (ind->status_code == WLAN_STATUS_INVALID_IE)
@@ -1831,6 +1946,26 @@ int wifi_netlink_msg_forward(int vif_idx, void *msg, bool from_wpa)
             break;
         }
 #endif /* CFG_80211R */
+#ifdef CFG_NAN_USD
+        case MACIF_REMAIN_ON_CHANNEL_EVENT:
+        case MACIF_REMAIN_ON_CHANNEL_EXP_EVENT:
+        {
+            struct macif_remain_on_channel_event *roc;
+
+            roc = (struct macif_remain_on_channel_event *)sys_malloc(sizeof(*roc));
+            if (roc == NULL)
+                return -1;
+            sys_memcpy(roc, msg, sizeof(*roc));
+            reason = (hdr->id == MACIF_REMAIN_ON_CHANNEL_EVENT) ?
+                     WIFI_NAN_MSG_ROC_START : WIFI_NAN_MSG_ROC_EXP;
+            if (eloop_message_send(vif_idx, WIFI_MGMT_EVENT_NAN, reason,
+                                   (uint8_t *)roc, sizeof(*roc))) {
+                sys_mfree(roc);
+                return -1;
+            }
+            return 0;
+        }
+#endif /* CFG_NAN_USD */
         default:
             netlink_printf("Unknown event(%d) from wlan lib!\r\n", hdr->id);
             return -3;
@@ -1878,6 +2013,7 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
         return WIFI_MGMT_CONN_NO_AP;
     }
     wifi_netlink_scan_result_print(0, &candidate);
+    candidate.akm = wifi_netlink_supported_sta_akm(candidate.akm);
 
     /* Check if crypto matched */
     if ((cfg->passphrase_len != 0 && candidate.akm == CO_BIT(MAC_AKM_NONE))
@@ -1898,6 +2034,10 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
             sys_memcpy(sta_cfg->passphrase, cfg->passphrase, cfg->passphrase_len);
         sta_cfg->conn_with_bssid = cfg->conn_with_bssid;
         sys_memcpy(sta_cfg->bssid, cfg->bssid, WIFI_ALEN);
+        sta_cfg->rm_enabled = cfg->rm_enabled;
+        sta_cfg->btm_enabled = cfg->btm_enabled;
+        sta_cfg->mbo_enabled = cfg->mbo_enabled;
+        sta_cfg->ft_enabled = cfg->ft_enabled;
     }
     sta_cfg->akm = candidate.akm;
     sta_cfg->g_cipher = candidate.group_cipher;
@@ -1910,9 +2050,55 @@ int wifi_netlink_connect_req(int vif_idx, struct sta_cfg *cfg)
         sys_memcpy(sta_cfg->bssid, (uint8_t *)candidate.bssid.array, WIFI_ALEN);
     }
 
+#ifdef CFG_80211R
+    if (sta_cfg->ft_enabled && ((candidate.akm & CO_BIT(MAC_AKM_FT_PSK))
+#ifdef MAC_AKM_FT_OVER_SAE
+        || (candidate.akm & CO_BIT(MAC_AKM_FT_OVER_SAE))
+#endif
+       )) {
+        /* Keep local FT context in sync for subsequent roaming MDID checks. */
+        sys_memcpy(sta_cfg->md.mobility_domain, candidate.md_ie, MAC_INFOELT_MDE_MDID_LEN);
+        sta_cfg->md.ft_capab = (candidate.md_ie[MAC_MDE_ELMT_LEN - 1] & 0xFE);
+    }
+#endif
+
     //check. if there is a wpa interface existed
     if (WIFI_WPA_STATE_STOPPED != wifi_wpa_get_state(vif_idx) && WVIF_STA == wvif->wvif_type) {
         network_change = wifi_wpa_check_network(vif_idx, &wvif->sta);
+
+        if (network_change == -3 && wifi_wpa_get_state(vif_idx) == WIFI_WPA_STATE_NOT_CONNECTED) {
+            if (!wifi_wpa_enable_network(vif_idx)) {
+                goto success;
+            }
+        }
+
+#ifdef CFG_80211R
+        /*
+         * For FT roaming, if only target BSSID changed, prefer ROAM command
+         * and keep the existing wpa_supplicant interface/network context.
+         * This avoids DISABLE/INTERFACE_REMOVE churn in fast transition flow.
+         */
+        if (network_change == -4) {
+            bool ft_akm = false;
+            char roam_bssid[32];
+
+            if (candidate.akm & CO_BIT(MAC_AKM_FT_PSK))
+                ft_akm = true;
+#ifdef MAC_AKM_FT_OVER_SAE
+            if (candidate.akm & CO_BIT(MAC_AKM_FT_OVER_SAE))
+                ft_akm = true;
+#endif
+
+            if (sta_cfg->ft_enabled && ft_akm) {
+                co_snprintf(roam_bssid, sizeof(roam_bssid), MAC_FMT,
+                            MAC_ARG(candidate.bssid.array));
+                if (wifi_wpa_roaming_start(vif_idx, roam_bssid) == 0) {
+                    goto success;
+                }
+            }
+        }
+#endif
+
         // network not changed, at least same ssid and password(can not judge bssid here)
         if (!network_change) {
             if (WIFI_WPA_STATE_NOT_CONNECTED == wifi_wpa_get_state(vif_idx)) {
@@ -2067,12 +2253,12 @@ int wifi_netlink_msg_forward(int vif_idx, void *msg, bool from_wpa)
             netlink_printf("Disconnect reason %d!\r\n", event_param);
             if (event_param == WLAN_REASON_CLASS2_FRAME_FROM_NONAUTH_STA ||
                 event_param == WLAN_REASON_CLASS3_FRAME_FROM_NONASSOC_STA ||
-                reason == WLAN_REASON_DISASSOC_STA_HAS_LEFT ||
-                reason == WLAN_REASON_DEAUTH_LEAVING) {
+                event_param == WLAN_REASON_DISASSOC_STA_HAS_LEFT ||
+                event_param == WLAN_REASON_DEAUTH_LEAVING) {
                 reason = WIFI_MGMT_DISCON_RECV_DEAUTH;
             } else if (event_param == WLAN_REASON_UNSPECIFIED) { // generated by macsw
                 reason = WIFI_MGMT_DISCON_NO_BEACON;
-            } else if (reason == WLAN_REASON_MICHAEL_MIC_FAILURE) {
+            } else if (event_param == WLAN_REASON_MICHAEL_MIC_FAILURE) {
                 reason = WIFI_MGMT_DISCON_MIC_FAIL;
             } else {
                 reason = WIFI_MGMT_DISCON_UNSPECIFIED;

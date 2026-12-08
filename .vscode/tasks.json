@@ -4,16 +4,12 @@
         {
             "label": "Build MSDK",
             "type": "shell",
+            "command": "python",
             "args": [
+                "${workspaceFolder}/cmake_build.py",
                 "app",
                 "msdk"
             ],
-            "windows": {
-                "command": "${workspaceFolder}/cmake_build.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/cmake_build.sh"
-            },
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -31,16 +27,12 @@
         {
             "label": "Build MBL",
             "type": "shell",
+            "command": "python",
             "args": [
+                "${workspaceFolder}/cmake_build.py",
                 "app",
                 "mbl"
             ],
-            "windows": {
-                "command": "${workspaceFolder}/cmake_build.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/cmake_build.sh"
-            },
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -58,15 +50,11 @@
         {
             "label": "Build ALL",
             "type": "shell",
+            "command": "python",
             "args": [
+                "${workspaceFolder}/cmake_build.py",
                 "app"
             ],
-            "windows": {
-                "command": "${workspaceFolder}/cmake_build.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/cmake_build.sh"
-            },
             "group": {
                 "kind": "build",
                 "isDefault": true
@@ -84,16 +72,12 @@
         {
             "label": "Clean ALL",
             "type": "shell",
+            "command": "python",
             "args": [
+                "${workspaceFolder}/cmake_build.py",
                 "app",
                 "clean"
             ],
-            "windows": {
-                "command": "${workspaceFolder}/cmake_build.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/cmake_build.sh"
-            },
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -105,13 +89,8 @@
         {
             "label": "Download MSDK (GDLink)",
             "type": "shell",
-            "args": ["MSDK", "GDLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "MSDK", "GDLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -125,13 +104,8 @@
         {
             "label": "Download MBL (GDLink)",
             "type": "shell",
-            "args": ["MBL", "GDLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "MBL", "GDLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -145,13 +119,8 @@
         {
             "label": "Download ALL (GDLink)",
             "type": "shell",
-            "args": ["ALL", "GDLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "ALL", "GDLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -165,13 +134,8 @@
         {
             "label": "Download MSDK (JLink)",
             "type": "shell",
-            "args": ["MSDK", "JLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "MSDK", "JLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -185,13 +149,8 @@
         {
             "label": "Download MBL (JLink)",
             "type": "shell",
-            "args": ["MBL", "JLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "MBL", "JLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -205,13 +164,8 @@
         {
             "label": "Download ALL (JLink)",
             "type": "shell",
-            "args": ["ALL", "JLink"],
-            "windows": {
-                "command": "${workspaceFolder}/.vscode/download.bat"
-            },
-            "linux": {
-                "command": "${workspaceFolder}/.vscode/download.sh"
-            },
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/download.py", "ALL", "JLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -224,21 +178,9 @@
         },
         {
             "label": "Start OpenOCD (GDLink)",
-            "type": "process",
-            "windows": {
-                "command": "${workspaceFolder}/tools/xpack-openocd-0.11.0-3_windows/bin/openocd.exe",
-                "args": [
-                    "-f",
-                    "${workspaceFolder}/MSDK/projects/eclipse/msdk/openocd_gdlink.cfg"
-                ]
-            },
-            "linux": {
-                "command": "${workspaceFolder}/tools/xpack-openocd-0.11.0-3_linux/bin/openocd",
-                "args": [
-                    "-f",
-                    "${workspaceFolder}/MSDK/projects/eclipse/msdk/openocd_gdlink.cfg"
-                ]
-            },
+            "type": "shell",
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/start_openocd.py", "GDLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -262,21 +204,9 @@
         },
         {
             "label": "Start OpenOCD (JLink)",
-            "type": "process",
-            "windows": {
-                "command": "${workspaceFolder}/tools/xpack-openocd-0.11.0-3_windows/bin/openocd.exe",
-                "args": [
-                    "-f",
-                    "${workspaceFolder}/MSDK/projects/eclipse/msdk/openocd_jlink.cfg"
-                ]
-            },
-            "linux": {
-                "command": "${workspaceFolder}/tools/xpack-openocd-0.11.0-3_linux/bin/openocd",
-                "args": [
-                    "-f",
-                    "${workspaceFolder}/MSDK/projects/eclipse/msdk/openocd_jlink.cfg"
-                ]
-            },
+            "type": "shell",
+            "command": "python",
+            "args": ["${workspaceFolder}/scripts/vscode/start_openocd.py", "JLink"],
             "presentation": {
                 "echo": true,
                 "reveal": "always",
@@ -297,6 +227,6 @@
                     "endsPattern": "^.*Listening on port.*"
                 }
             }
-        }
+        },
     ]
 }

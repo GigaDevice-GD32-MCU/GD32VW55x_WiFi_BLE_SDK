@@ -18,6 +18,14 @@ if (PLATFORM_OS_FREERTOS)
         FreeRTOS/Source/portable/riscv32
         FreeRTOS/config
     )
+elseif (PLATFORM_OS_RTTHREAD)
+    add_subdirectory(rt-thread)
+    list(APPEND RTOS_WRAPPER_INCLUDE_REL_PATHS
+        rt-thread/include
+        rt-thread/bsp/gd32vw55x
+        rt-thread/libcpu/risc-v/common
+        rt-thread/components/drivers/include
+    )
 endif()
 
 
@@ -30,6 +38,7 @@ target_sources(rtos
 
 target_link_libraries(rtos
     $<$<BOOL:${PLATFORM_OS_FREERTOS}>:freertos>
+    $<$<BOOL:${PLATFORM_OS_RTTHREAD}>:rtthread>
     rtos_api
 )
 

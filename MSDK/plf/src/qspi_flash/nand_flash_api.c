@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -1097,16 +1097,23 @@ void nandflash_erase_all(void)
 
 bool nandflash_api_init(void)
 {
-
-    p_temp_buf = sys_malloc(NAND_PAGE_SIZE + NAND_SPARE_AREA_SIZE);
+    bool temp_buf_allocated = false;
 
     if (p_temp_buf == NULL) {
-        dbg_print(ERR, "malloc temp buffer fail\r\n");
-        return false;
+        p_temp_buf = sys_malloc(NAND_PAGE_SIZE + NAND_SPARE_AREA_SIZE);
+        if (p_temp_buf == NULL) {
+            dbg_print(ERR, "malloc temp buffer fail\r\n");
+            return false;
+        }
+        temp_buf_allocated = true;
     }
 
     if (!qspi_nandflash_api_init())
     {
+        if (temp_buf_allocated) {
+            sys_mfree(p_temp_buf);
+            p_temp_buf = NULL;
+        }
         return false;
     }
 

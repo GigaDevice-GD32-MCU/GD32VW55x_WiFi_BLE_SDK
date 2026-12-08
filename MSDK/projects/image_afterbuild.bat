@@ -3,7 +3,7 @@
 ::
 ::     \version 2023-07-20, V1.0.0, firmware for GD32VW55x
 ::
-::     Copyright (c) 2023, GigaDevice Semiconductor Inc.
+::     Copyright (c) 2026, GigaDevice Semiconductor Inc.
 ::
 ::     Redistribution and use in source and binary forms, with or without modification,
 :: are permitted provided that the following conditions are met:
@@ -216,13 +216,23 @@ python "%GENTOOL%" --config "%CONFIG_FILE%" ^
 :download
 
 set "OPENOCD=%OPENOCD_PATH%\openocd.exe"
-for %%I in ("%cur_dir%\..\openocd_gdlink.cfg") do set "LINKCFG=%%~fI"
-::set LINKCFG="%cur_dir%\\..\\openocd_jlink.cfg"
+for %%I in ("%ROOT%\MSDK\projects\eclipse\msdk\openocd_gdlink.cfg") do set "LINKCFG=%%~fI"
+::for %%I in ("%ROOT%\MSDK\projects\eclipse\msdk\openocd_jlink.cfg") do set "LINKCFG=%%~fI"
+
+set "DOWNLOAD_BIN_OC=%DOWNLOAD_BIN:\=/%"
+set "IMAGE_ALL_BIN=%OUTPUT_PATH%\image-all.bin"
+set "IMAGE_ALL_BIN_OC=%IMAGE_ALL_BIN:\=/%"
+set "LINKCFG_OC=%LINKCFG:\=/%"
 
 echo "Download OTA image use the follow command: "
-echo "%OPENOCD%" -f "%LINKCFG%" -c "program \"%DOWNLOAD_BIN%\" 0x0800A000 verify reset exit;"
+echo "%OPENOCD%" -f "%LINKCFG_OC%" -c "program \"%DOWNLOAD_BIN_OC%\" 0x0800A000 verify reset exit;"
 echo "Or download ALL image:"
-echo "%OPENOCD%" -f "%LINKCFG%" -c "program \"%OUTPUT_PATH%\image-all.bin\" 0x08000000 verify exit;"
-::%OPENOCD% -f %LINKCFG% -c "program %DOWNLOAD_BIN% 0x0800A000 verify reset exit;"
+echo "%OPENOCD%" -f "%LINKCFG_OC%" -c "program \"%IMAGE_ALL_BIN_OC%\" 0x08000000 verify exit;"
+if defined GD_DOWNLOAD_SCRIPT (
+    > "%GD_DOWNLOAD_SCRIPT%" echo @"%OPENOCD%" -f "%LINKCFG_OC%" -c "program \"%DOWNLOAD_BIN_OC%\" 0x0800A000 verify reset exit;"
+    if ERRORLEVEL 1 exit /b 1
+    goto end
+)
+::"%OPENOCD%" -f "%LINKCFG_OC%" -c "program \"%DOWNLOAD_BIN_OC%\" 0x0800A000 verify reset exit;"
 :end
 endlocal

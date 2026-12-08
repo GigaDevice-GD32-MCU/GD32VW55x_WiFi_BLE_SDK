@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -42,7 +42,7 @@ OF SUCH DAMAGE.
 #include "wifi_import.h"
 
 // AKM string used by wpa_supplicant
-const char * const wpa_akm_str[] =
+const char *const wpa_akm_str[] =
 {
     [MAC_AKM_NONE] = "NONE",
     [MAC_AKM_PRE_RSN] = NULL,
@@ -68,7 +68,7 @@ const char * const wpa_akm_str[] =
 };
 
 // Cipher suites string used by wpa_supplicant
-const char * const wpa_cipher_str[] =
+const char *const wpa_cipher_str[] =
 {
     [MAC_CIPHER_WEP40] = "WEP40",
     [MAC_CIPHER_TKIP] = "TKIP",
@@ -83,6 +83,10 @@ const char * const wpa_cipher_str[] =
     [MAC_CIPHER_BIP_GMAC_256] = "BIP-GMAC-256",
     [MAC_CIPHER_BIP_CMAC_256] = "BIP-CMAC-256",
 };
+
+// Roaming candidate cache used by both WPA integration paths
+static uint8_t wifi_roam_candidate_bssid[CFG_VIF_NUM][WIFI_ALEN];
+static uint8_t wifi_roam_candidate_valid[CFG_VIF_NUM];
 
 #ifdef CONFIG_WPA_SUPPLICANT
 
@@ -155,8 +159,7 @@ __INLINE struct wifi_wpa_vif_tag *wifi_wpa_get_vif(int vif_idx)
  */
 int wifi_wpa_get_vif_idx(char *itf_name)
 {
-    for (int i = 0; i < CFG_VIF_NUM; i++)
-    {
+    for (int i = 0; i < CFG_VIF_NUM; i++) {
         if (strncmp(itf_name, wifi_wpa.vifs[i].iface_name, NET_AL_MAX_IFNAME) == 0)
             return i;
     }
@@ -177,13 +180,45 @@ void wifi_wpa_vif_reset(int vif_idx)
     wpa_vif->state = WIFI_WPA_STATE_STOPPED;
     wpa_vif->network_id = -1;
     wpa_vif->rx_filter = 0xFFFFFFF;
-    #ifdef CFG_DPP
+#ifdef CFG_DPP
     wpa_vif->bootstrap_id = -1;
     wpa_vif->bootstrap_peer_id = -1;
-    #endif
+#endif
     wpa_vif->conn_sock = -1;
     wpa_vif->scan_sock = -1;
     wpa_vif->ftm_sock = -1;
+
+    if ((vif_idx >= 0) && (vif_idx < CFG_VIF_NUM)) {
+        wifi_roam_candidate_valid[vif_idx] = 0;
+        sys_memset(wifi_roam_candidate_bssid[vif_idx], 0, WIFI_ALEN);
+    }
+}
+
+void wifi_wpa_roam_candidate_set(int vif_idx, const uint8_t *bssid)
+{
+    if ((vif_idx < 0) || (vif_idx >= CFG_VIF_NUM) || (bssid == NULL))
+        return;
+
+    sys_memcpy(wifi_roam_candidate_bssid[vif_idx], bssid, WIFI_ALEN);
+    wifi_roam_candidate_valid[vif_idx] = 1;
+    dbg_print(DEBUG, "WPA: set candidate vif=%d bssid=" MACSTR "\r\n",
+               vif_idx, MAC2STR(bssid));
+}
+
+int wifi_wpa_roam_candidate_pop(int vif_idx, uint8_t *bssid)
+{
+    if ((vif_idx < 0) || (vif_idx >= CFG_VIF_NUM) || (bssid == NULL))
+        return -1;
+
+    if (!wifi_roam_candidate_valid[vif_idx])
+        return -2;
+
+    sys_memcpy(bssid, wifi_roam_candidate_bssid[vif_idx], WIFI_ALEN);
+    dbg_print(DEBUG, "WPA: pop candidate vif=%d bssid=" MACSTR "\r\n",
+               vif_idx, MAC2STR(bssid));
+    wifi_roam_candidate_valid[vif_idx] = 0;
+    sys_memset(wifi_roam_candidate_bssid[vif_idx], 0, WIFI_ALEN);
+    return 0;
 }
 
 int wifi_wpa_scan_sock_get(int vif_idx)
@@ -243,8 +278,7 @@ static void wifi_wpa_reset()
     wifi_wpa.task = NULL;
     wifi_wpa.ctrl_sock = -1;
 
-    for (i = 0; i < CFG_VIF_NUM; i++)
-    {
+    for (i = 0; i < CFG_VIF_NUM; i++) {
         wifi_wpa_vif_reset(i);
     }
 }
@@ -256,15 +290,14 @@ static int wifi_wpa_open_loopback_udp_sock(int port)
     int sock;
 
     sock = socket(PF_INET, SOCK_DGRAM, 0);
-    if (sock < 0)
-    {
+    if (sock < 0) {
         dbg_print(ERR, "Failed to create UDP loopback socket\r\n");
         return sock;
     }
 
     cntrl.sin_family = AF_INET;
     cntrl.sin_addr.s_addr = htonl(INADDR_ANY);
-    cntrl.sin_port =  htons(0);
+    cntrl.sin_port = htons(0);
     if (bind(sock, (struct sockaddr *)&cntrl, sizeof(cntrl)) < 0)
         goto err;
 
@@ -276,7 +309,7 @@ static int wifi_wpa_open_loopback_udp_sock(int port)
 
     return sock;
 
-  err:
+err:
     dbg_print(ERR, "Failed to connect UDP loopback socket (port %d)\r\n", port);
     close(sock);
     return -1;
@@ -298,8 +331,7 @@ static int wifi_wpa_open_loopback_udp_sock(int port)
 static int wifi_wpa_started(int port)
 {
     wifi_wpa.ctrl_sock = wifi_wpa_open_loopback_udp_sock(port);
-    if (wifi_wpa.ctrl_sock < 0)
-    {
+    if (wifi_wpa.ctrl_sock < 0) {
         dbg_print(ERR, "Failed to connect to WPA ctrl interface (port=%d)\r\n", port);
 
         // Delete task (this will leak memory)
@@ -419,10 +451,8 @@ static int wifi_wpa_wait_event_unregister(int vif_idx)
 
     cb = wifi_wpa.vifs[vif_idx].cb;
 
-    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++)
-    {
-        if (cb->func == wifi_wpa_wait_event)
-        {
+    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++) {
+        if (cb->func == wifi_wpa_wait_event) {
             cb->events = 0;
             cb->func = NULL;
             if (cb->arg)
@@ -454,13 +484,11 @@ static void wifi_wpa_call_event_cb(int vif_idx, enum wifi_wpa_event event,
     bool reset_cb = (event == WIFI_WPA_EXIT);
     int i;
 
-    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++)
-    {
+    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++) {
         if (cb->events & CO_BIT(event))
             cb->func(vif_idx, event, param, cb->arg);
 
-        if (reset_cb)
-        {
+        if (reset_cb) {
             cb->events = 0;
             cb->func = NULL;
             cb->arg = NULL;
@@ -484,32 +512,27 @@ static void wifi_wpa_call_event_cb(int vif_idx, enum wifi_wpa_event event,
 static void wifi_wpa_event_process(enum wifi_wpa_event event, void *param,
                                     int param_len, int vif_idx)
 {
-    if (vif_idx == WIFI_WPA_GLOBAL_VIF)
-    {
+    if (vif_idx == WIFI_WPA_GLOBAL_VIF) {
         int i;
 
         dbg_print(DEBUG, "Global event: %d\r\n", event);
-        switch (event)
-        {
-            case WIFI_WPA_EXIT:
-                wifi_wpa_exit((int)param);
-                break;
-            case WIFI_WPA_STARTED:
-                if (wifi_wpa_started((int)param))
-                    return;
-                break;
-            default:
+        switch (event) {
+        case WIFI_WPA_EXIT:
+            wifi_wpa_exit((int)param);
+            break;
+        case WIFI_WPA_STARTED:
+            if (wifi_wpa_started((int)param))
                 return;
+            break;
+        default:
+            return;
         }
 
         // For global event callback registered on all interfaces
-        for (i = 0; i < CFG_VIF_NUM; i++)
-        {
+        for (i = 0; i < CFG_VIF_NUM; i++) {
             wifi_wpa_call_event_cb(i, event, param);
         }
-    }
-    else
-    {
+    } else {
         struct wifi_wpa_vif_tag *wpa_vif = wifi_wpa_get_vif(vif_idx);
 #ifdef CFG_WPS
         struct wifi_wpa_target_event target;
@@ -520,59 +543,58 @@ static void wifi_wpa_event_process(enum wifi_wpa_event event, void *param,
 
         dbg_print(DEBUG, "{FVIF-%d} event: %d\r\n", vif_idx, event);
 
-        switch (event)
-        {
-            case WIFI_WPA_CONNECTED:
-                dbg_print(DEBUG, "{FVIF-%d} enter WIFI_WPA_STATE_CONNECTED\r\n",
-                            vif_idx);
-                wpa_vif->state = WIFI_WPA_STATE_CONNECTED;
-                break;
-            case WIFI_WPA_DISCONNECTED:
-                dbg_print(DEBUG, "{FVIF-%d} enter WIFI_WPA_STATE_NOT_CONNECTED\r\n",
-                            vif_idx);
-                wpa_vif->state = WIFI_WPA_STATE_NOT_CONNECTED;
-                break;
-            case WIFI_WPA_PROCESS_ERROR:
-                dbg_print(DEBUG,
-                            "{FVIF-%d} enter WIFI_WPA_STATE_NOT_CONNECTED after error %d\r\n",
-                            vif_idx, (int)param);
-                wpa_vif->state = WIFI_WPA_STATE_NOT_CONNECTED;
-                break;
+        switch (event) {
+        case WIFI_WPA_CONNECTED:
+            dbg_print(DEBUG, "{FVIF-%d} enter WIFI_WPA_STATE_CONNECTED\r\n",
+                vif_idx);
+            wpa_vif->state = WIFI_WPA_STATE_CONNECTED;
+            break;
+        case WIFI_WPA_DISCONNECTED:
+            dbg_print(DEBUG, "{FVIF-%d} enter WIFI_WPA_STATE_NOT_CONNECTED\r\n",
+                vif_idx);
+            wpa_vif->state = WIFI_WPA_STATE_NOT_CONNECTED;
+            break;
+        case WIFI_WPA_PROCESS_ERROR:
+            dbg_print(DEBUG,
+                "{FVIF-%d} enter WIFI_WPA_STATE_NOT_CONNECTED after error %d\r\n",
+                vif_idx, (int)param);
+            wpa_vif->state = WIFI_WPA_STATE_NOT_CONNECTED;
+            break;
 #ifdef CFG_WPS
-            case WIFI_WPA_WPS_CRED:
-            {
-                struct wps_credential *input_cred = (struct wps_credential *)param;
-                struct wps_cred_t *cred;
+        case WIFI_WPA_WPS_CRED:
+        {
+            struct wps_credential *input_cred = (struct wps_credential *)param;
+            struct wps_cred_t *cred;
 
-                cred = sys_zalloc(sizeof(struct wps_cred_t));
-                if (cred == NULL)
-                    return;
-
-                target.event = event;
-                target.event_param = cred;
-
-                if (input_cred->ssid_len) {
-                    sys_memcpy(cred->ssid, input_cred->ssid, input_cred->ssid_len);
-                    cred->ssid_len = input_cred->ssid_len;
-                }
-                if (input_cred->key_len) {
-                    sys_memcpy(cred->passphrase, input_cred->key, input_cred->key_len);
-                    cred->passphrase_len = input_cred->key_len;
-                }
-                cred->channel = 0xFF;
-                wifi_netlink_msg_forward(vif_idx, (void *)&target, 1);
+            cred = sys_zalloc(sizeof(struct wps_cred_t));
+            if (cred == NULL)
                 return;
 
+            target.event = event;
+            target.event_param = cred;
+
+            if (input_cred->ssid_len) {
+                sys_memcpy(cred->ssid, input_cred->ssid, input_cred->ssid_len);
+                cred->ssid_len = input_cred->ssid_len;
             }
-            case WIFI_WPA_WPS_SUCCESS:
-            case WIFI_WPA_WPS_ERROR:
-                target.event = event;
-                target.event_param = NULL;
-                wifi_netlink_msg_forward(vif_idx, (void *)&target, 1);
-                break;
+            if (input_cred->key_len) {
+                sys_memcpy(cred->passphrase, input_cred->key, input_cred->key_len);
+                cred->passphrase_len = input_cred->key_len;
+            }
+            cred->channel = 0xFF;
+            wifi_netlink_msg_forward(vif_idx, (void *)&target, 1);
+            return;
+
+        }
+        case WIFI_WPA_WPS_SUCCESS:
+        case WIFI_WPA_WPS_ERROR:
+            target.event = event;
+            target.event_param = NULL;
+            wifi_netlink_msg_forward(vif_idx, (void *)&target, 1);
+            break;
 #endif
-            default:
-                break;
+        default:
+            break;
         }
 
         wifi_wpa_call_event_cb(vif_idx, event, param);
@@ -595,8 +617,7 @@ static void wifi_wpa_rx_cb(struct wifi_frame_info *info, void *arg)
     struct wifi_wpa_vif_tag *wpa_vif;
     struct macif_rx_mgmt_event event;
 
-    if ((unsigned)info->vif_idx >= CFG_VIF_NUM)
-    {
+    if ((unsigned)info->vif_idx >= CFG_VIF_NUM) {
         dbg_print(INFO, "Ignore Management frame received on invalid VIF\r\n");
         return;
     }
@@ -633,8 +654,7 @@ void wifi_wpa_mbo_update_chan_req(struct wifi_mbo_update_chan_req *info)
     struct wifi_wpa_vif_tag *wpa_vif;
     struct macif_mbo_update_non_pre_chan_event event;
 
-    if ((unsigned)info->vif_idx >= CFG_VIF_NUM)
-    {
+    if ((unsigned)info->vif_idx >= CFG_VIF_NUM) {
         dbg_print(INFO, "vif_idx >= CFG_VIF_NUM\r\n");
         return;
     }
@@ -703,19 +723,15 @@ static int wifi_wpa_send_cmd(struct wifi_wpa_vif_tag *wpa_vif, char *cmd_str,
     msghdr.msg_iov = iovec;
 
     cmd.cmd = cmd_str;
-    if (!resp_buf || !resp_len || (*resp_len < 4))
-    {
+    if (!resp_buf || !resp_len || (*resp_len < 4)) {
         cmd.resp = tmp_resp_buf;
         cmd.resp_len = sizeof(tmp_resp_buf);
-    }
-    else
-    {
+    } else {
         cmd.resp = resp_buf;
         cmd.resp_len = *resp_len;
     }
 
-    if (wpa_vif)
-    {
+    if (wpa_vif) {
         memcpy(cmd.ifname, wpa_vif->iface_name, sizeof(cmd.ifname));
     }
 
@@ -727,8 +743,7 @@ static int wifi_wpa_send_cmd(struct wifi_wpa_vif_tag *wpa_vif, char *cmd_str,
         return -1;
 
     // wait response
-    if (timeout_ms >= 0)
-    {
+    if (timeout_ms >= 0) {
         struct timeval timeout;
         fd_set fds;
 
@@ -747,24 +762,18 @@ static int wifi_wpa_send_cmd(struct wifi_wpa_vif_tag *wpa_vif, char *cmd_str,
     if (res < 0)
         return -3;
 
-    if (resp.resp)
-    {
+    if (resp.resp) {
         dbg_print(DEBUG, "RESP: %s len %d\r\n", resp.resp, resp.len);
-    }
-    else
-    {
+    } else {
         dbg_print(DEBUG, "RESP: status=%d (no buffer)\r\n", resp.status);
     }
 
-    if (resp_buf && resp_len)
-    {
-        if (resp.resp == tmp_resp_buf)
-        {
+    if (resp_buf && resp_len) {
+        if (resp.resp == tmp_resp_buf) {
             if (resp.len < *resp_len)
                 *resp_len = resp.len;
             memcpy(resp_buf, tmp_resp_buf, *resp_len);
-        }
-        else
+        } else
             *resp_len = resp.len;
     }
 
@@ -782,8 +791,7 @@ int wifi_wpa_init(void)
     wifi_wpa_reset();
 
     sys_mutex_init(&wifi_wpa.ctrl_mutex);
-    if (wifi_wpa.ctrl_mutex == NULL)
-    {
+    if (wifi_wpa.ctrl_mutex == NULL) {
         dbg_print(ERR, "Failed to create WPA mutex\r\n");
         return -1;
     }
@@ -791,8 +799,7 @@ int wifi_wpa_init(void)
     wifi_wpa.task = sys_task_create_dynamic((const uint8_t *)"WPA",
                             WIFI_WPA_TASK_STACK_SIZE, WIFI_WPA_TASK_PRIORITY,
                             wpa_supplicant_main, NULL);
-    if (wifi_wpa.task == NULL)
-    {
+    if (wifi_wpa.task == NULL) {
         dbg_print(ERR, "Failed to create WPA task\r\n");
         return -1;
     }
@@ -826,13 +833,9 @@ int wifi_wpa_add_vif(int vif_idx)
         dbg_print(ERR, "wpa_vif->state = %d\r\n", wpa_vif->state);
         return -1;
     }
-#if 0
-    if (wifi_wpa_execute_cmd(WIFI_WPA_GLOBAL_VIF, NULL, 0, 300, "INTERFACE_ADD %s",
-                              wpa_vif->iface_name))
-#endif
+
     if (wifi_wpa_execute_cmd(WIFI_WPA_GLOBAL_VIF, NULL, 0, -1, "INTERFACE_ADD %s",
-                              wpa_vif->iface_name))
-    {
+        wpa_vif->iface_name)) {
         dbg_print(ERR, "{FVIF-%d} Failed to add WPA interface\r\n", vif_idx);
         return -1;
     }
@@ -853,13 +856,8 @@ int wifi_wpa_remove_vif(int vif_idx)
     if (wpa_vif->state == WIFI_WPA_STATE_STOPPED)
         return 0;
 
-#if 0
-    if (wifi_wpa_execute_cmd(WIFI_WPA_GLOBAL_VIF, NULL, 0, 300, "INTERFACE_REMOVE %s",
-                              wpa_vif->iface_name))
-#endif
     if (wifi_wpa_execute_cmd(WIFI_WPA_GLOBAL_VIF, NULL, 0, -1, "INTERFACE_REMOVE %s",
-                              wpa_vif->iface_name))
-    {
+        wpa_vif->iface_name)) {
         dbg_print(ERR, "{FVIF-%d} Failed to remove WPA interface\r\n", vif_idx);
         return -1;
     }
@@ -890,10 +888,8 @@ int wifi_wpa_cb_register(int vif_idx, int events, wifi_wpa_cb_t cb_func,
 
     cb = wifi_wpa.vifs[vif_idx].cb;
 
-    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++)
-    {
-        if (cb->events == 0)
-        {
+    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++) {
+        if (cb->events == 0) {
             cb->events = events;
             cb->func = cb_func;
             cb->arg = cb_arg;
@@ -914,10 +910,8 @@ int wifi_wpa_cb_unregister(int vif_idx, wifi_wpa_cb_t cb_func)
 
     cb = wifi_wpa.vifs[vif_idx].cb;
 
-    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++)
-    {
-        if (cb->func == cb_func)
-        {
+    for (i = 0; i < WIFI_WPA_EVENT_CB_CNT; i++, cb++) {
+        if (cb->func == cb_func) {
             cb->events = 0;
             cb->func = NULL;
             cb->arg = NULL;
@@ -968,8 +962,7 @@ int wifi_wpa_execute_cmd(int vif_idx, char *resp_buf, int *resp_buf_len,
     cmd_len = dbg_vsnprintf(wpa_cmd, sizeof(wpa_cmd), fmt, args);
     va_end(args);
 
-    if (cmd_len >= sizeof(wpa_cmd))
-    {
+    if (cmd_len >= sizeof(wpa_cmd)) {
         dbg_print(ERR, "WPA Command truncated. need %d bytes\r\n", cmd_len);
         goto end;
     }
@@ -979,7 +972,7 @@ int wifi_wpa_execute_cmd(int vif_idx, char *resp_buf, int *resp_buf_len,
     // Send it and wait for response
     res = wifi_wpa_send_cmd(wpa_vif, wpa_cmd, resp_buf, resp_buf_len, timeout_ms);
 
-  end:
+end:
     sys_mutex_put(&wifi_wpa.ctrl_mutex);
     return res;
 }
@@ -995,9 +988,7 @@ int wifi_wpa_create_network(int vif_idx, char *net_cfg, bool enable)
 
     // Create and configure network block
     res_len = sizeof(res) - 1;
-#if 0
-    if (wifi_wpa_execute_cmd(vif_idx, res, &res_len, 100, "ADD_NETWORK"))
-#endif
+
     if (wifi_wpa_execute_cmd(vif_idx, res, &res_len, -1, "ADD_NETWORK"))
         return -1;
 
@@ -1005,12 +996,10 @@ int wifi_wpa_create_network(int vif_idx, char *net_cfg, bool enable)
     wpa_vif->network_id = atoi(res);
 
     tok = strtok(net_cfg, ";");
-    while (tok)
-    {
+    while (tok) {
         res_len = sizeof(res);
         if (wifi_wpa_execute_cmd(vif_idx, res, &res_len, 10000, "SET_NETWORK %d %s",
-                                  wpa_vif->network_id, tok))
-        {
+            wpa_vif->network_id, tok)) {
             dbg_print(ERR, "SET_NETWORK (%s) failed\r\n", tok);
             wifi_wpa_remove_vif(vif_idx);
             return -1;
@@ -1021,13 +1010,77 @@ int wifi_wpa_create_network(int vif_idx, char *net_cfg, bool enable)
     dbg_print(INFO, "WPA network %d: created and configured\r\n", wpa_vif->network_id);
 
     // Connect to AP if requested
-    if (enable && wifi_wpa_enable_network(vif_idx))
-    {
+    if (enable && wifi_wpa_enable_network(vif_idx)) {
         wifi_wpa_remove_vif(vif_idx);
         return -1;
     }
 
     return 0;
+}
+
+static int wifi_wpa_kvr_cfg(int vif_idx, struct sta_cfg *cfg)
+{
+#ifdef CONFIG_WNM
+    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 10000, "SET disable_btm %d",
+                             cfg->btm_enabled ? 0 : 1))
+        return -1;
+#endif
+
+#ifdef CONFIG_MBO
+    if (cfg->mbo_enabled &&
+        wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 10000, "SET mbo_cell_capa 3"))
+        return -1;
+#endif
+
+    return 0;
+}
+
+static uint32_t wifi_wpa_parse_cipher_mask(const char *str)
+{
+    uint32_t val = 0;
+    unsigned int i;
+    size_t len;
+    const char *end;
+
+    while (*str) {
+        while (*str == ' ')
+            str++;
+        for (end = str; *end && *end != ' '; end++);
+        len = end - str;
+        for (i = 0; i < ARRAY_SIZE(wpa_cipher_str); i++) {
+            if (wpa_cipher_str[i] && (strlen(wpa_cipher_str[i]) == len) &&
+                (memcmp(wpa_cipher_str[i], str, len) == 0)) {
+                val |= CO_BIT(i);
+                break;
+            }
+        }
+        str = end;
+    }
+
+    return val;
+}
+
+/* Return 0 if the cipher of the network equals the one wifi_wpa_sta_cfg() would configure */
+static int wifi_wpa_check_cipher(int vif_idx, int network_id, const char *field, uint32_t cipher)
+{
+    uint32_t cipher_default = CO_BIT(MAC_CIPHER_TKIP) | CO_BIT(MAC_CIPHER_CCMP);
+    uint32_t cipher_supported = macif_setting_supp_cipher_get();
+    uint32_t expected, cur;
+    char buf[64] = {0};
+    int res_len = sizeof(buf) - 1;
+
+    expected = cipher ? (cipher & cipher_supported) : cipher_supported;
+
+    if (wifi_wpa_execute_cmd(vif_idx, buf, &res_len, -1, "GET_NETWORK %d %s", network_id, field))
+        return -1;
+    buf[res_len] = '\0';
+    cur = wifi_wpa_parse_cipher_mask(buf);
+
+    // when the default TKIP|CCMP is wanted the cipher is not written, wpa_supplicant keeps its own default
+    if (expected == cipher_default)
+        return ((cur & cipher_default) == cipher_default) ? 0 : -1;
+
+    return (cur == expected) ? 0 : -1;
 }
 
 int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
@@ -1037,6 +1090,7 @@ int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
     char sta_cfg_bssid[18], bssid[18];
     char key[63 + 1] = {0};
     char cur_key_mgmt[64] = {0};
+    char cur_proto[32] = {0};
     int res_len = 0;
     uint32_t key_mgmt = 0;
 
@@ -1048,14 +1102,16 @@ int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
     if (sta->last_reason == WIFI_MGMT_DISCON_RECV_DEAUTH)
         return -2;
 
-    /* Check if bssid changed */
-    res_len = sizeof(bssid);
-    if (wifi_wpa_execute_cmd(vif_idx, bssid, &res_len, -1, "GET_NETWORK %d bssid", wpa_vif->network_id))
-        return -3;
+    if (sta->cfg.conn_with_bssid) {
+        /* Check if bssid changed only for explicit bssid lock */
+        res_len = sizeof(bssid);
+        if (wifi_wpa_execute_cmd(vif_idx, bssid, &res_len, -1, "GET_NETWORK %d bssid", wpa_vif->network_id))
+            return -3;
 
-    dbg_snprintf(sta_cfg_bssid, 18, MAC_FMT, MAC_ARG_UINT8(sta->cfg.bssid));
-    if (memcmp(bssid, sta_cfg_bssid, res_len) != 0)
-        return -4;
+        dbg_snprintf(sta_cfg_bssid, 18, MAC_FMT, MAC_ARG_UINT8(sta->cfg.bssid));
+        if (memcmp(bssid, sta_cfg_bssid, res_len) != 0)
+            return -4;
+    }
 
     /* Check if ssid changed */
     memset(&ssid, 0, sizeof(ssid));
@@ -1066,7 +1122,7 @@ int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
 
     if ((res_len != sta->cfg.ssid_len) ||
         memcmp((char *)ssid.array, sta->cfg.ssid, res_len) != 0)
-         return -6;
+        return -6;
 
     /* Check if psk changed */
     res_len = sizeof(key);
@@ -1083,7 +1139,7 @@ int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
     }
 
     /* Check if akm(key mgmt) changed */
-    res_len = sizeof(cur_key_mgmt) -1;
+    res_len = sizeof(cur_key_mgmt) - 1;
     wifi_wpa_execute_cmd(vif_idx, cur_key_mgmt, &res_len, -1, "GET_NETWORK %d key_mgmt", wpa_vif->network_id);
 
     cur_key_mgmt[res_len] = '\0';
@@ -1091,6 +1147,42 @@ int wifi_wpa_check_network(int vif_idx, struct wifi_sta *sta)
     if (co_clz(key_mgmt) != co_clz(sta->cfg.akm)) {
         dbg_print(NOTICE, "Key mgmt changed!\r\n");
         return -9;
+    }
+
+    /* Check if proto changed: WPA1 -> WPA only, WEP -> default WPA RSN, others -> RSN */
+    res_len = sizeof(cur_proto) - 1;
+    if (wifi_wpa_execute_cmd(vif_idx, cur_proto, &res_len, -1, "GET_NETWORK %d proto", wpa_vif->network_id))
+        return -10;
+    cur_proto[res_len] = '\0';
+    {
+        bool has_wpa = strstr(cur_proto, "WPA") != NULL;
+        bool has_rsn = strstr(cur_proto, "RSN") != NULL;
+        bool changed;
+
+        if ((sta->cfg.akm & CO_BIT(MAC_AKM_PRE_RSN)) && (sta->cfg.akm & CO_BIT(MAC_AKM_PSK)))
+            changed = !has_wpa || has_rsn;
+        else if (sta->cfg.akm == CO_BIT(MAC_AKM_PRE_RSN))
+            changed = !has_wpa || !has_rsn;
+        else
+            changed = has_wpa;
+
+        if (changed) {
+            dbg_print(NOTICE, "Proto changed!\r\n");
+            return -10;
+        }
+    }
+
+    /* Check if ciphers changed, they are only configured for these AKMs */
+    if (sta->cfg.akm & (CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE) | CO_BIT(MAC_AKM_OWE) |
+        CO_BIT(MAC_AKM_8021X) | CO_BIT(MAC_AKM_8021X_SHA256))) {
+        if (wifi_wpa_check_cipher(vif_idx, wpa_vif->network_id, "pairwise", sta->cfg.p_cipher)) {
+            dbg_print(NOTICE, "Pairwise cipher changed!\r\n");
+            return -11;
+        }
+        if (wifi_wpa_check_cipher(vif_idx, wpa_vif->network_id, "group", sta->cfg.g_cipher)) {
+            dbg_print(NOTICE, "Group cipher changed!\r\n");
+            return -12;
+        }
     }
 
     return 0;
@@ -1118,12 +1210,11 @@ int wifi_wpa_enable_network(int vif_idx)
     if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 100, "ENABLE_NETWORK %d ",
                               wpa_vif->network_id))
 #endif
-    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "ENABLE_NETWORK %d ",
-                              wpa_vif->network_id))
-    {
-        wifi_wpa_wait_event_unregister(vif_idx);
-        return -1;
-    }
+        if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "ENABLE_NETWORK %d ",
+            wpa_vif->network_id)) {
+            wifi_wpa_wait_event_unregister(vif_idx);
+            return -1;
+        }
 
     dbg_print(INFO, "WPA network %d: enabled\r\n", wpa_vif->network_id);
     return 0;
@@ -1145,13 +1236,8 @@ int wifi_wpa_disable_network(int vif_idx)
     if (wifi_wpa_wait_event_register(vif_idx, CO_BIT(WIFI_WPA_DISCONNECTED)))
         return -2;
 
-#if 0
-    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 100, "DISABLE_NETWORK %d ",
-                              wpa_vif->network_id))
-#endif
     if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "DISABLE_NETWORK %d ",
-                              wpa_vif->network_id))
-    {
+        wpa_vif->network_id)) {
         wifi_wpa_wait_event_unregister(vif_idx);
         return -3;
     }
@@ -1165,12 +1251,11 @@ int wifi_wpa_roaming_start(int vif_idx, char *bssid)
 {
     struct wifi_wpa_vif_tag *wpa_vif = wifi_wpa_get_vif(vif_idx);
 
-    if (!wpa_vif)
+    if (!wpa_vif) {
         return -1;
+    }
 
-    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "ROAM %s",
-                              bssid))
-    {
+    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "ROAM %s", bssid)) {
         return -1;
     }
 
@@ -1185,17 +1270,17 @@ int wifi_wpa_roaming_stop(int vif_idx)
     if (!wpa_vif || (wpa_vif->network_id < 0))
         return -1;
 
-#if 0
-    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 100, "DISABLE_NETWORK %d ",
-                              wpa_vif->network_id))
-#endif
     if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "DISABLE_NETWORK %d ",
-                              wpa_vif->network_id))
-    {
+        wpa_vif->network_id)) {
         return -1;
     }
 
     return 0;
+}
+
+int wifi_wpa_neighbor_rep_request(int vif_idx)
+{
+    return wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "NEIGHBOR_REP_REQUEST");
 }
 
 int wifi_wpa_link_monitor(int vif_idx, int start)
@@ -1208,13 +1293,10 @@ int wifi_wpa_link_monitor(int vif_idx, int start)
     if (wpa_vif->state != WIFI_WPA_STATE_CONNECTED)
         return 0;
 
-    if (start)
-    {
+    if (start) {
         if (wifi_wpa_wait_event_register(vif_idx, CO_BIT(WIFI_WPA_DISCONNECTED)))
             return -1;
-    }
-    else
-    {
+    } else {
         if (wifi_wpa_wait_event_unregister(vif_idx))
             return -1;
     }
@@ -1262,16 +1344,14 @@ int wifi_wpa_wps_start(int vif_idx)
         return -2;
 
     if (cfg->pbc) {
-        if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_PBC"))
-        {
+        if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_PBC")) {
             dbg_print(WARNING, "WPS PBC: command execute failed\r\n");
             wifi_wpa_wait_event_unregister(vif_idx);
             return -3;
         }
         dbg_print(NOTICE, "WPS PBC started\r\n");
     } else {
-        if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_PIN any %s", cfg->pin))
-        {
+        if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_PIN any %s", cfg->pin)) {
             dbg_print(WARNING, "WPS PIN: command execute failed\r\n");
             wifi_wpa_wait_event_unregister(vif_idx);
             return -3;
@@ -1284,8 +1364,7 @@ int wifi_wpa_wps_start(int vif_idx)
 
 int wifi_wpa_wps_stop(int vif_idx)
 {
-    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_CANCEL"))
-    {
+    if (wifi_wpa_execute_cmd(vif_idx, NULL, NULL, -1, "WPS_CANCEL")) {
         dbg_print(WARNING, "WPS cancel failed\r\n");
         return -1;
     }
@@ -1319,8 +1398,7 @@ int wifi_wpa_ap_sae_pk_password(struct ap_cfg *cfg, char *cfg_str,
 {
     struct ap_sae_pk *pk = &cfg->sae_pk;
 
-    if (!pk->private_key)
-    {
+    if (!pk->private_key) {
         pk->private_key = sae_pk_key_gen(19, &pk->private_key_len);
         if (!pk->private_key)
             return -1;
@@ -1345,14 +1423,19 @@ int wifi_wpa_ap_sae_pk_password(struct ap_cfg *cfg, char *cfg_str,
 
 int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
 {
+    struct wifi_wpa_vif_tag *wpa_vif;
     char *cfg_str, *ptr;
-    int res, cfg_str_len = 384;
+    int res, cfg_str_len = 448;
     int key_len;
 
     if ((vif_idx >= CFG_VIF_NUM) || (cfg == NULL))
         return -1;
     if (macif_vif_type_get(vif_idx) != VIF_STA)
         return -2;
+
+    wpa_vif = wifi_wpa_get_vif(vif_idx);
+    if (!wpa_vif)
+        return -1;
 
     cfg_str = sys_malloc(cfg_str_len + 1);
     if (!cfg_str)
@@ -1374,21 +1457,15 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
 
     // AKM
     key_len = cfg->passphrase_len;
-    if (!cfg->akm)
-    {
-        if (key_len < 8)
-        {
+    if (!cfg->akm) {
+        if (key_len < 8) {
             // If key is less than 8, assume WEP key
             cfg->akm = CO_BIT(MAC_AKM_NONE);
-        }
-        else
-        {
+        } else {
             cfg->akm = CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_PSK_SHA256);
             cfg->akm |= CO_BIT(MAC_AKM_SAE);
         }
-    }
-    else
-    {
+    } else {
         // remove unsupported AKM
         uint32_t akm_supported = CO_BIT(MAC_AKM_NONE) | CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_PSK_SHA256);
         akm_supported |= CO_BIT(MAC_AKM_SAE) | CO_BIT(MAC_AKM_OWE);
@@ -1397,13 +1474,13 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
         akm_supported |= CO_BIT(MAC_AKM_8021X_SUITE_B_192) | CO_BIT(MAC_AKM_8021X_SUITE_B);
 #endif
 #ifdef CFG_80211R
-        akm_supported |= CO_BIT(MAC_AKM_FT_PSK);
+        if (cfg->ft_enabled)
+            akm_supported |= CO_BIT(MAC_AKM_FT_PSK);
 #endif
         // For WEP the user select only MAC_AKM_PRE_RSN
         if (cfg->akm == CO_BIT(MAC_AKM_PRE_RSN))
             cfg->akm = CO_BIT(MAC_AKM_NONE);
-        else if (!(cfg->akm & CO_BIT(MAC_AKM_PRE_RSN)))
-        {
+        else if (!(cfg->akm & CO_BIT(MAC_AKM_PRE_RSN))) {
             // User doesn't allow WPA1 AP
             res = dbg_snprintf(ptr, cfg_str_len, "proto RSN;");
             if (res >= cfg_str_len)
@@ -1413,8 +1490,7 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
         }
 
         cfg->akm &= akm_supported;
-        if (cfg->akm == 0)
-        {
+        if (cfg->akm == 0) {
             res = -1;
             goto end;
         }
@@ -1456,16 +1532,14 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
         else
             cipher_group = cipher_supported;
 
-        if (!cipher_pairwise || !cipher_group)
-        {
+        if (!cipher_pairwise || !cipher_group) {
             res = -1;
             goto end;
         }
 
         // By default wpa_supplicant enable TKIP and CCMP. If we support something else
         // need to configure wpa_supplicant accordingly
-        if (cipher_pairwise != (CO_BIT(MAC_CIPHER_TKIP) | CO_BIT(MAC_CIPHER_CCMP)))
-        {
+        if (cipher_pairwise != (CO_BIT(MAC_CIPHER_TKIP) | CO_BIT(MAC_CIPHER_CCMP))) {
             res = 8;
             if (cfg_str_len < res)
                 goto end;
@@ -1479,8 +1553,7 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
             cfg_str_len -= res;
         }
 
-        if (cipher_group != (CO_BIT(MAC_CIPHER_TKIP) | CO_BIT(MAC_CIPHER_CCMP)))
-        {
+        if (cipher_group != (CO_BIT(MAC_CIPHER_TKIP) | CO_BIT(MAC_CIPHER_CCMP))) {
             res = 5;
             if (cfg_str_len < res)
                 goto end;
@@ -1501,17 +1574,13 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
         || (cfg->eap_cfg.conn_with_enterprise == 1)
 #endif
         || (cfg->akm & CO_BIT(MAC_AKM_OWE))
-    )
-    {
+        ) {
         if ((cfg->akm & CO_BIT(MAC_AKM_NONE)) &&
-            ((key_len == 5) || (key_len == 13) || (key_len == 16)))
-        {
+            ((key_len == 5) || (key_len == 13) || (key_len == 16))) {
             // WEP keys
             res = dbg_snprintf(ptr, cfg_str_len, "wep_key0 \"%s\";auth_alg OPEN SHARED;",
-                               cfg->passphrase);
-        }
-        else if (cfg->akm & (CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE)))
-        {
+                cfg->passphrase);
+        } else if (cfg->akm & (CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE))) {
             // PSK (works also for SAE)
             res = dbg_snprintf(ptr, cfg_str_len, "psk \"%s\";", cfg->passphrase);
         } else {
@@ -1523,7 +1592,7 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
         ptr += res;
         cfg_str_len -= res;
 
-        #ifdef CFG_MFP
+#ifdef CFG_MFP
         // Always try to use MFP
         if (cfg->mfpr)
             res = dbg_snprintf(ptr, cfg_str_len, "ieee80211w 2;");
@@ -1534,22 +1603,21 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
 
         ptr += res;
         cfg_str_len -= res;
-        #endif
+#endif
 
-        #ifdef CFG_SAE_PK
+#ifdef CFG_SAE_PK
         res = dbg_snprintf(ptr, cfg_str_len, "sae_pk 1;");
         if (res >= cfg_str_len)
             goto end;
 
         ptr += res;
         cfg_str_len -= res;
-        #endif
+#endif
 
     }
 
-    // BSSID (optional)
-    if (cfg->bssid[0] || cfg->bssid[1] || cfg->bssid[2])
-    {
+    // BSSID (optional): lock only when user explicitly requests connect_with_bssid
+    if (cfg->conn_with_bssid && (cfg->bssid[0] || cfg->bssid[1] || cfg->bssid[2])) {
         res = dbg_snprintf(ptr, cfg_str_len, "bssid %02x:%02x:%02x:%02x:%02x:%02x;",
                            cfg->bssid[0], cfg->bssid[1], cfg->bssid[2],
                            cfg->bssid[3], cfg->bssid[4], cfg->bssid[5]);
@@ -1619,13 +1687,27 @@ int wifi_wpa_sta_cfg(int vif_idx, struct sta_cfg *cfg)
 #endif /* CFG_8021x_EAP_TLS */
 
     *ptr = 0;
-    res = wifi_wpa_create_network(vif_idx, cfg_str, true);
+    res = wifi_wpa_create_network(vif_idx, cfg_str, false);
+    if (res)
+        goto end;
 
-  end:
-    if (res > 0)
-    {
+    res = wifi_wpa_kvr_cfg(vif_idx, cfg);
+    if (res)
+        goto end;
+
+    if (cfg->btm_enabled &&
+        wifi_wpa_execute_cmd(vif_idx, NULL, NULL, 10000,
+                             "SET_NETWORK %d bgscan \"simple:-70:5:300:1\"",
+                             wpa_vif->network_id)) {
+        dbg_print(WARNING, "SET_NETWORK bgscan failed, continue without bgscan\r\n");
+    }
+
+    res = wifi_wpa_enable_network(vif_idx);
+
+end:
+    if (res > 0) {
         dbg_print(ERR, "Missing at least %d character for wpa_supplicant config\r\n",
-                    res - cfg_str_len);
+            res - cfg_str_len);
         res = -1;
     }
     sys_mfree(cfg_str);
@@ -1657,13 +1739,11 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     chan_cfg.band = PHY_BAND_2G4;
     chan_cfg.center1_freq = chan_cfg.prim20_freq;
 
-    if (macif_vif_type_get(vif_idx) == VIF_AP)
-    {
+    if (macif_vif_type_get(vif_idx) == VIF_AP) {
         mesh_mode = false;
 
-        #ifdef CFG_SAE_PK
-        if ((cfg->akm & CO_BIT(MAC_AKM_SAE)) && cfg->sae_pk.enable)
-        {
+#ifdef CFG_SAE_PK
+        if ((cfg->akm & CO_BIT(MAC_AKM_SAE)) && cfg->sae_pk.enable) {
             if (cfg->sae_pk.private_key)
                 cfg_str_len += cfg->sae_pk.private_key_len * 2 + 50;
             else
@@ -1672,15 +1752,13 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
             if (cfg->akm != CO_BIT(MAC_AKM_SAE))
                 cfg_str_len += 64;
         }
-        #endif
-    }
-    else if (macif_vif_type_get(vif_idx) == VIF_MESH_POINT)
-    {
+#endif
+    } else if (macif_vif_type_get(vif_idx) == VIF_MESH_POINT) {
         mesh_mode = true;
         cfg->akm &= (CO_BIT(MAC_AKM_NONE) | CO_BIT(MAC_AKM_SAE));
-    }
-    else
+    } else {
         return -3;
+    }
 
     cfg_str = sys_malloc(cfg_str_len + 1);
     if (!cfg_str)
@@ -1693,6 +1771,8 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     else
         // Enable AP mode
         res = dbg_snprintf(ptr, cfg_str_len, "mode 2;");
+    if ((res < 0) || (res >= cfg_str_len))
+        goto end;
     ptr += res;
     cfg_str_len -= res;
 
@@ -1723,10 +1803,10 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     {
         int vht = 0, he = 0, ht40 = 0, chwidth = 0;
 
-        #ifdef CFG_HE
+#ifdef CFG_HE
         if (phy_he_supported() && (cfg->he_disabled == 0))
             he = 1;
-        #endif
+#endif
 
         res = dbg_snprintf(ptr, cfg_str_len, "vht %d;he %d;ht40 %d;max_oper_chwidth %d;"
                            "vht_center_freq1 %d;vht_center_freq2 %d;",
@@ -1754,45 +1834,36 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
         goto end;
 
     key_len = cfg->passphrase_len;
-    if (akm & CO_BIT(MAC_AKM_NONE))
-    {
+    if (akm & CO_BIT(MAC_AKM_NONE)) {
         if (cfg->akm & ~CO_BIT(MAC_AKM_NONE))
             goto end;
-    }
-    else if (akm & CO_BIT(MAC_AKM_PRE_RSN))
-    {
-        if (akm & CO_BIT(MAC_AKM_PSK))
-        {
+    } else if (akm & CO_BIT(MAC_AKM_PRE_RSN)) {
+        if (akm & CO_BIT(MAC_AKM_PSK)) {
             if (key_len < 8)
                 goto end;
 
             akm = CO_BIT(MAC_AKM_PSK);
             unicast_cipher = CO_BIT(MAC_CIPHER_TKIP);
             // WEP is no longer allowed for group cipher so always use TKIP
-            group_cipher =  CO_BIT(MAC_CIPHER_TKIP);
+            group_cipher = CO_BIT(MAC_CIPHER_TKIP);
             res = dbg_snprintf(ptr, cfg_str_len, "proto WPA;");
-        }
-        else if ((key_len == 5) || (key_len == 13))
-        {
+        } else if ((key_len == 5) || (key_len == 13)) {
             akm = CO_BIT(MAC_AKM_NONE);
             res = dbg_snprintf(ptr, cfg_str_len, "wep_key0 \"%s\";wep_tx_keyidx 0;",
-                               cfg->passphrase);
-        }
-        else
+                cfg->passphrase);
+        } else
             goto end;
 
         if (res >= cfg_str_len)
             goto end;
         ptr += res;
         cfg_str_len -= res;
-    }
-    else
-    {
+    } else {
         if ((key_len < 8)
-            #ifdef CFG_SAE_PK
+#ifdef CFG_SAE_PK
             && !((key_len == 0) && akm & CO_BIT(MAC_AKM_SAE) && cfg->sae_pk.enable)
-            #endif
-           )
+#endif
+            )
             goto end;
         res = dbg_snprintf(ptr, cfg_str_len, "proto RSN;");
         if (res >= cfg_str_len)
@@ -1813,21 +1884,18 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     cfg_str_len -= res;
 
     // WPAx config (cipher, PSK, MFP)
-    if (akm & (CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE) | CO_BIT(MAC_AKM_DPP)))
-    {
+    if (akm & (CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE) | CO_BIT(MAC_AKM_DPP))) {
         uint32_t group, pairwise;
         uint32_t cipher_supported = 0;
 
         cipher_supported = macif_setting_supp_cipher_get();
 
         // Remove unsupported cipher or set default value if not set
-        if (unicast_cipher)
-        {
+        if (unicast_cipher) {
             pairwise = unicast_cipher & cipher_supported;
             if (!pairwise)
                 goto end;
-        }
-        else
+        } else
             pairwise = CO_BIT(MAC_CIPHER_CCMP);
 
         res = 8;
@@ -1842,13 +1910,11 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
         ptr += res;
         cfg_str_len -= res;
 
-        if (group_cipher)
-        {
+        if (group_cipher) {
             group = group_cipher & cipher_supported;
             if (!group)
                 goto end;
-        }
-        else
+        } else
             group = CO_BIT(MAC_CIPHER_CCMP);
 
         res = 5;
@@ -1863,9 +1929,8 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
         ptr += res;
         cfg_str_len -= res;
 
-        #ifdef CFG_SAE_PK
-        if ((cfg->akm & CO_BIT(MAC_AKM_SAE)) && (cfg->sae_pk.enable))
-        {
+#ifdef CFG_SAE_PK
+        if ((cfg->akm & CO_BIT(MAC_AKM_SAE)) && (cfg->sae_pk.enable)) {
             res = wifi_wpa_ap_sae_pk_password(cfg, ptr, cfg_str_len);
             if (res < 0)
                 goto end;
@@ -1879,10 +1944,9 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
                 // If other AKM are enabled, re-use the SAE-PK password for other mode
                 key_len = cfg->passphrase_len;
         }
-        #endif
+#endif
 
-        if (key_len)
-        {
+        if (key_len) {
             res = dbg_snprintf(ptr, cfg_str_len, "psk \"%s\";", cfg->passphrase);
             if (res >= cfg_str_len)
                 goto end;
@@ -1891,6 +1955,13 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
         }
 
         if (akm & CO_BIT(MAC_AKM_SAE)) {
+            // AP uses hunting-and-pecking only
+            res = dbg_snprintf(ptr, cfg_str_len, "sae_pwe 0;");
+            if (res >= cfg_str_len)
+                goto end;
+            ptr += res;
+            cfg_str_len -= res;
+
             if (akm & CO_BIT(MAC_AKM_PSK)) {
                 // MFP is optional in WPA2/WP3 transition mode
                 cfg->mfp = 1;
@@ -1902,7 +1973,7 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
             cfg->mfp = 0;
         }
 
-        #ifdef CFG_MFP
+#ifdef CFG_MFP
         if (cfg->mfp > 2)
             goto end;
 
@@ -1911,12 +1982,11 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
             goto end;
         ptr += res;
         cfg_str_len -= res;
-        #endif
+#endif
     }
 
     // Extra user config
-    if (extra_cfg)
-    {
+    if (extra_cfg) {
         res = dbg_snprintf(ptr, cfg_str_len, "%s", extra_cfg);
         if (res >= cfg_str_len)
             goto end;
@@ -1925,8 +1995,7 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     }
 
     // ignore broadcast ssid
-    if (cfg->hidden)
-    {
+    if (cfg->hidden) {
         res = dbg_snprintf(ptr, cfg_str_len, "ignore_broadcast_ssid %u;", cfg->hidden);
         if (res >= cfg_str_len)
             goto end;
@@ -1952,21 +2021,17 @@ int wifi_wpa_ap_cfg(int vif_idx, struct ap_cfg *cfg)
     if (res)
         wifi_wpa_remove_vif(vif_idx);
 
-  end:
-    if (res > 0)
-    {
-        if (res >= cfg_str_len)
-        {
+end:
+    if (res > 0) {
+        if (res >= cfg_str_len) {
             dbg_print(ERR, "Missing at least %d char for wpa_supplicant config (AP)\r\n",
-                        res - cfg_str_len);
-        }
-        else
-        {
+                res - cfg_str_len);
+        } else {
             dbg_print(ERR, "Invalid AP config: chan_freq=%d chan_flags=%x "
-                        "akm=%x unicast=%x group=%x key_len=%d, cfg_str=%s\r\n",
-                        chan_cfg.prim20_freq, (chan) ? chan->flags : 0xffff,
-                        cfg->akm, unicast_cipher,
-                        group_cipher, cfg->passphrase_len, cfg_str);
+                "akm=%x unicast=%x group=%x key_len=%d, cfg_str=%s\r\n",
+                chan_cfg.prim20_freq, (chan) ? chan->flags : 0xffff,
+                cfg->akm, unicast_cipher,
+                group_cipher, cfg->passphrase_len, cfg_str);
         }
         res = -1;
     }
@@ -2026,6 +2091,11 @@ int wifi_wpa_ap_sm_step(int vif_idx, uint16_t event, uint8_t *data, uint32_t dat
     return 0;
 }
 
+int wifi_wpa_send_roaming_start_event(int vif_idx)
+{
+    return eloop_message_send(vif_idx, WIFI_MGMT_EVENT_ROAMING_START, 0, NULL, 0);
+}
+
 #ifdef CFG_8021x_EAP_TLS
 char *wifi_wpa_sta_read_eap_tls_files(const char *name, size_t *len)
 {
@@ -2046,7 +2116,7 @@ char *wifi_wpa_sta_read_eap_tls_files(const char *name, size_t *len)
         *len = strlen(cfg->eap_cfg.ca_cert);
         return (char *)cfg->eap_cfg.ca_cert;
     } else {
-        dbg_print(WARNING, "TODO: os_readfile:%s\r\n",name);
+        dbg_print(WARNING, "TODO: os_readfile:%s\r\n", name);
     }
     return NULL;
 }
@@ -2055,6 +2125,7 @@ char *wifi_wpa_sta_read_eap_tls_files(const char *name, size_t *len)
 #else /* CONFIG_WPA_SUPPLICANT */
 #include "wpas_wps.h"
 #include "wpas_eap.h"
+#include "wifi_nan_usd.h"
 
 #include "wpas_sae_crypto_mbedtls.c"
 
@@ -2088,6 +2159,33 @@ int wifi_wpa_ftm_sock_set(int vif_idx, int ftm_sock)
     return -1;
 }
 
+void wifi_wpa_roam_candidate_set(int vif_idx, const uint8_t *bssid)
+{
+    if ((vif_idx < 0) || (vif_idx >= CFG_VIF_NUM) || (bssid == NULL))
+        return;
+
+    sys_memcpy(wifi_roam_candidate_bssid[vif_idx], bssid, WIFI_ALEN);
+    wifi_roam_candidate_valid[vif_idx] = 1;
+    wpa_printf("WPAS: set candidate vif=%d bssid=" MACSTR "\r\n",
+               vif_idx, MAC2STR(bssid));
+}
+
+int wifi_wpa_roam_candidate_pop(int vif_idx, uint8_t *bssid)
+{
+    if ((vif_idx < 0) || (vif_idx >= CFG_VIF_NUM) || (bssid == NULL))
+        return -1;
+
+    if (!wifi_roam_candidate_valid[vif_idx])
+        return -2;
+
+    sys_memcpy(bssid, wifi_roam_candidate_bssid[vif_idx], WIFI_ALEN);
+    wpa_printf("WPAS: pop candidate vif=%d bssid=" MACSTR "\r\n",
+               vif_idx, MAC2STR(bssid));
+    wifi_roam_candidate_valid[vif_idx] = 0;
+    sys_memset(wifi_roam_candidate_bssid[vif_idx], 0, WIFI_ALEN);
+    return 0;
+}
+
 int wifi_wpa_rx_eapol_event(void *wvif, uint16_t type, uint8_t *data, uint32_t len)
 {
     uint8_t *frame = NULL;
@@ -2117,8 +2215,7 @@ void wifi_wpa_rx_mgmt_cb(struct wifi_frame_info *info, void *arg)
     uint16_t subtype;
     uint8_t *frm = NULL;
 
-    if (info->vif_idx >= CFG_VIF_NUM)
-    {
+    if (info->vif_idx >= CFG_VIF_NUM) {
         wpa_printf("WPAS: Ignore Management frame received on invalid VIF\r\n");
         return;
     }
@@ -2162,6 +2259,11 @@ void wifi_wpa_rx_mgmt_cb(struct wifi_frame_info *info, void *arg)
                 }
             }
         } else if (subtype == MAC_FCTRL_ACTION_ST) {
+#ifdef CFG_NAN_USD
+            if (wifi_nan_usd_rx_mgmt(info->vif_idx, info->payload, info->length,
+                                     info->freq, info->rssi))
+                return;
+#endif
             frm = sys_malloc(info->length);
             if (frm) {
                 sys_memcpy(frm, info->payload, info->length);
@@ -2172,11 +2274,37 @@ void wifi_wpa_rx_mgmt_cb(struct wifi_frame_info *info, void *arg)
         }
     } else if (wvif->wvif_type == WVIF_AP) {
         uint8_t frm_info_len = sizeof(struct wifi_frame_info);
-        struct ieee80211_mgmt *mgmt;
-        mgmt = (struct ieee80211_mgmt *)(info->payload);
+        int32_t queue_depth = sys_task_msg_num(wifi_mgmt_task_tcb, 0);
 
-        // ignore when management frame subtype is 0xF(Reserved)
-        if ( (((mgmt->frame_control & 0x000c) >> 2) == 0) && (((mgmt->frame_control & 0x00f0) >> 4) == 0xf) ) {
+        /*
+         * All AP-side management frames (except beacons, filtered above) are
+         * funneled through WIFI_MGMT_EVENT_RX_MGMT on the shared wifi_mgmt
+         * task queue (MGMT_TASK_QUEUE_SIZE slots), alongside connection-
+         * critical events (mode switch, EAPOL, connect commands, ...).
+         * Under heavy ambient traffic (several nearby phones scanning/
+         * retrying auth) this queue alone can fill up and starve those
+         * critical events - which has been observed to make the wifi_mgmt
+         * queue appear permanently "full". Mode-switch/connect/disconnect
+         * commands now jump the queue (see eloop_event_is_priority() in
+         * wifi_eloop.c), but that only helps once they are actually queued;
+         * it does not create room by itself. So we also drop the least
+         * important, retry-safe management frames as the queue fills up,
+         * to keep slots available for both those commands and RX_EAPOL:
+         *  - probe requests are the most frequent and are pure best-effort
+         *    (the STA will just probe again shortly after), so they get
+         *    dropped first, fairly early (8 free slots left);
+         *  - once nearly completely full (only 2 free slots left), also
+         *    drop any other AP management frame subtype (auth/assoc/
+         *    disassoc/deauth retries, action frames, ...): missing one of
+         *    these is not ideal, but it is still better than the whole
+         *    queue - and the mode-switch/connect commands needed to
+         *    recover from a stuck state - getting wedged shut.
+         */
+        if (subtype == MAC_FCTRL_PROBEREQ_ST &&
+            queue_depth >= (MGMT_TASK_QUEUE_SIZE - 8)) {
+            return;
+        }
+        if (queue_depth >= (MGMT_TASK_QUEUE_SIZE - 2)) {
             return;
         }
 
@@ -2477,7 +2605,7 @@ int wifi_wpa_send_wps_cred_event(int vif_idx, struct wps_credential *cred)
     }
 
     if (eloop_message_send(vif_idx, WIFI_MGMT_EVENT_WPS_CRED,
-                            0,(uint8_t *)ev_cred, ev_cred_len)) {
+                            0, (uint8_t *)ev_cred, ev_cred_len)) {
         sys_mfree(ev_cred);
         return -1;
     }
@@ -2510,7 +2638,7 @@ void wifi_wpa_wps_scan_timer(void *eloop_data, void *user_ctx)
         return;
     }
     ret = wifi_netlink_scan_set_with_extraie(vif_idx, 0xFF,
-                            wps_ctx->probe_req_extra_ie, wps_ctx->probe_req_extra_ie_len);
+            wps_ctx->probe_req_extra_ie, wps_ctx->probe_req_extra_ie_len);
     if (ret) {
         eloop_message_send(vif_idx, WIFI_MGMT_EVENT_SCAN_FAIL, 0, NULL, 0);
     }
@@ -2561,7 +2689,7 @@ int wifi_wpa_wps_start(int vif_idx)
 
     /* 5. Start scan with extra ie */
     ret = wifi_netlink_scan_set_with_extraie(vif_idx, 0xFF,
-                            wps_ctx->probe_req_extra_ie, wps_ctx->probe_req_extra_ie_len);
+            wps_ctx->probe_req_extra_ie, wps_ctx->probe_req_extra_ie_len);
     if (ret) {
         netlink_printf("Netlink: wps start failed, scan set return %d.\r\n", ret);
         return -4;
@@ -2611,13 +2739,13 @@ struct eap_context *wifi_wpa_eap_ctx_init(int vif_idx, struct eap_config_t *eap_
     if (eap_ctx == NULL)
         return NULL;
 
-    eap_ctx->ca_cert             = eap_cfg->ca_cert;
-    eap_ctx->client_key          = eap_cfg->client_key;
+    eap_ctx->ca_cert = eap_cfg->ca_cert;
+    eap_ctx->client_key = eap_cfg->client_key;
     eap_ctx->client_key_password = eap_cfg->client_key_password;
-    eap_ctx->identity            = eap_cfg->identity;
-    eap_ctx->identity_len        = strlen(eap_cfg->identity);
-    eap_ctx->client_cert         = eap_cfg->client_cert;
-    eap_ctx->phase1              = eap_cfg->phase1;
+    eap_ctx->identity = eap_cfg->identity;
+    eap_ctx->identity_len = strlen(eap_cfg->identity);
+    eap_ctx->client_cert = eap_cfg->client_cert;
+    eap_ctx->phase1 = eap_cfg->phase1;
 
     return eap_ctx;
 }
@@ -2712,7 +2840,7 @@ int wifi_wpa_eapol_info_get(int vif_idx, struct eapol_info *info)
     }
 
     /*  set group / pairwise / management cipher  */
-    if ((cfg->g_cipher !=0) && (cfg->p_cipher != 0)) {
+    if ((cfg->g_cipher != 0) && (cfg->p_cipher != 0)) {
         info->group_cipher = wpas_mac_2_wpa_cipher(cfg->g_cipher);
         info->pairwise_cipher = wpas_mac_2_wpa_cipher(cfg->p_cipher);
         info->mgmt_group_cipher = wpas_mac_2_wpa_management_cipher(cfg->g_cipher);
@@ -2726,7 +2854,7 @@ int wifi_wpa_eapol_info_get(int vif_idx, struct eapol_info *info)
     return 0;
 }
 
-char * wifi_wpa_sta_cfg_ssid_get(int vif_idx, uint32_t *ssid_len)
+char *wifi_wpa_sta_cfg_ssid_get(int vif_idx, uint32_t *ssid_len)
 {
     struct wifi_vif_tag *wvif = vif_idx_to_wvif(vif_idx);
 
@@ -2738,7 +2866,7 @@ char * wifi_wpa_sta_cfg_ssid_get(int vif_idx, uint32_t *ssid_len)
     return wvif->sta.cfg.ssid;
 }
 
-char * wifi_wpa_sta_cfg_passphrase_get(int vif_idx, uint32_t *pwd_len)
+char *wifi_wpa_sta_cfg_passphrase_get(int vif_idx, uint32_t *pwd_len)
 {
     struct wifi_vif_tag *wvif = vif_idx_to_wvif(vif_idx);
 
@@ -2750,7 +2878,17 @@ char * wifi_wpa_sta_cfg_passphrase_get(int vif_idx, uint32_t *pwd_len)
     return wvif->sta.cfg.passphrase;
 }
 
-uint8_t * wifi_wpa_sta_cfg_bssid_get(int vif_idx)
+uint8_t wifi_wpa_sta_cfg_is_pmk_get(int vif_idx)
+{
+    struct wifi_vif_tag *wvif = vif_idx_to_wvif(vif_idx);
+
+    if (NULL == wvif)
+        return 0;
+
+    return wvif->sta.cfg.is_pmk;
+}
+
+uint8_t *wifi_wpa_sta_cfg_bssid_get(int vif_idx)
 {
     struct wifi_vif_tag *wvif = vif_idx_to_wvif(vif_idx);
 
@@ -2780,7 +2918,7 @@ uint8_t wifi_wpa_sta_cfg_flush_cache_req_get(int vif_idx)
     return wvif->sta.cfg.flush_cache_req;
 }
 
-char * wifi_wpa_ap_cfg_ssid_get(struct wpas_ap *w_ap, uint32_t *ssid_len)
+char *wifi_wpa_ap_cfg_ssid_get(struct wpas_ap *w_ap, uint32_t *ssid_len)
 {
     struct wifi_ap *ap = (struct wifi_ap *)((uint32_t)w_ap - offsetof(struct wifi_ap, w_ap));
 
@@ -2789,7 +2927,7 @@ char * wifi_wpa_ap_cfg_ssid_get(struct wpas_ap *w_ap, uint32_t *ssid_len)
     return ap->cfg.ssid;
 }
 
-char * wifi_wpa_ap_cfg_passphrase_get(struct wpas_ap *w_ap, uint32_t *pwd_len)
+char *wifi_wpa_ap_cfg_passphrase_get(struct wpas_ap *w_ap, uint32_t *pwd_len)
 {
     struct wifi_ap *ap = (struct wifi_ap *)((uint32_t)w_ap - offsetof(struct wifi_ap, w_ap));
 
@@ -2798,7 +2936,7 @@ char * wifi_wpa_ap_cfg_passphrase_get(struct wpas_ap *w_ap, uint32_t *pwd_len)
     return ap->cfg.passphrase;
 }
 
-uint8_t * wifi_wpa_ap_cfg_bssid_get(struct wpas_ap *w_ap)
+uint8_t *wifi_wpa_ap_cfg_bssid_get(struct wpas_ap *w_ap)
 {
     struct wifi_ap *ap = (struct wifi_ap *)((uint32_t)w_ap - offsetof(struct wifi_ap, w_ap));
 
@@ -2879,9 +3017,66 @@ int wifi_wpa_send_disconnect_event(int vif_idx, uint8_t *param, uint32_t param_l
     return eloop_message_send(vif_idx, WIFI_MGMT_EVENT_DISCONNECT, WIFI_MGMT_DISCON_SA_QUERY_FAIL, NULL, 0);
 }
 
+int wifi_wpa_send_roaming_start_event(int vif_idx)
+{
+    return eloop_message_send(vif_idx, WIFI_MGMT_EVENT_ROAMING_START, 0, NULL, 0);
+}
+
 int wifi_wpa_send_eap_success_event(int vif_idx)
 {
     return eloop_message_send(vif_idx, WIFI_MGMT_EVENT_EAP_SUCCESS, 0, NULL, 0);
+}
+
+static int wifi_wpa_append_kvr_assoc_ie(struct wifi_sta *sta)
+{
+    struct wpas_eapol *eapol = &sta->w_eapol;
+    size_t ie_len = 0;
+    uint8_t *assoc_ie;
+    uint8_t *pos;
+
+    if (sta->cfg.rm_enabled)
+        ie_len += 7;
+
+    if (sta->cfg.btm_enabled || sta->cfg.mbo_enabled)
+        ie_len += 8;
+
+    if (ie_len == 0)
+        return 0;
+
+    assoc_ie = sys_realloc(eapol->assoc_wpa_ie, eapol->assoc_wpa_ie_len + ie_len);
+    if (assoc_ie == NULL)
+        return -1;
+
+    pos = assoc_ie + eapol->assoc_wpa_ie_len;
+
+    if (sta->cfg.rm_enabled) {
+        *pos++ = WLAN_EID_RRM_ENABLED_CAPABILITIES;
+        *pos++ = 5;
+        *pos++ = WLAN_RRM_CAPS_BEACON_REPORT_PASSIVE |
+                 WLAN_RRM_CAPS_BEACON_REPORT_ACTIVE |
+                 WLAN_RRM_CAPS_BEACON_REPORT_TABLE;
+        *pos++ = 0;
+        *pos++ = 0;
+        *pos++ = 0;
+        *pos++ = 0;
+    }
+
+    if (sta->cfg.btm_enabled || sta->cfg.mbo_enabled) {
+        *pos++ = WLAN_EID_EXT_CAPAB;
+        *pos++ = 6;
+        *pos++ = 0;
+        *pos++ = 0;
+        *pos++ = CO_BIT(WLAN_EXT_CAPAB_WNM_SLEEP_MODE % 8) |
+                 CO_BIT(WLAN_EXT_CAPAB_BSS_TRANSITION % 8);
+        *pos++ = CO_BIT(WLAN_EXT_CAPAB_SSID_LIST % 8);
+        *pos++ = 0;
+        *pos++ = CO_BIT(WLAN_EXT_CAPAB_WNM_NOTIFCATION % 8);
+    }
+
+    eapol->assoc_wpa_ie = assoc_ie;
+    eapol->assoc_wpa_ie_len += ie_len;
+
+    return 0;
 }
 
 int wifi_wpa_gen_wpa_or_rsn_ie(int vif_idx)
@@ -2901,14 +3096,22 @@ int wifi_wpa_gen_wpa_or_rsn_ie(int vif_idx)
                        sta->cfg.md.mobility_domain, MAC_INFOELT_MDE_MDID_LEN);
             ft->mdie_ft_capab = sta->cfg.md.ft_capab;
 
-            wpa_ft_prepare_auth_request(&sta->w_eapol, NULL);
-        }
+            if (wpa_ft_prepare_auth_request(&sta->w_eapol, NULL) == 0)
+                return wifi_wpa_append_kvr_assoc_ie(sta);
 
-        return 0;
+            wpa_printf("FT: prepare auth request failed, fall back to RSN IE\r\n");
+        } else {
+            /* Fall through to build a normal WPA/RSN IE so that the
+             * (Re)Association Request still carries a valid RSNE. */
+            wpa_printf("FT: no ft context, fall back to RSN IE\r\n");
+        }
     }
 #endif /* CFG_80211R */
 
-    return wpas_gen_wpa_or_rsn_ie(&sta->w_eapol);
+    if (wpas_gen_wpa_or_rsn_ie(&sta->w_eapol))
+        return -1;
+
+    return wifi_wpa_append_kvr_assoc_ie(sta);
 }
 
 int wifi_wpa_sta_eapol_key_sm_step(int vif_idx, uint16_t event, uint8_t *data, uint32_t data_len)
@@ -2923,7 +3126,7 @@ int wifi_wpa_sta_eapol_key_sm_step(int vif_idx, uint16_t event, uint8_t *data, u
     }
 
     if (state == EAPOL_STATE_NOTHING) {
-        switch(event) {
+        switch (event) {
         case WIFI_MGMT_EVENT_SCAN_RESULT:
         {
             uint8_t from_beacon = *data;
@@ -2943,8 +3146,8 @@ int wifi_wpa_sta_eapol_key_sm_step(int vif_idx, uint16_t event, uint8_t *data, u
         default:
             goto unexpected_events;
         }
-     } else if ((state == EAPOL_STATE_PAIRWISE) || (state == EAPOL_STATE_GROUP) || (state == EAPOL_STATE_ESTABLISHED)) {
-        switch(event) {
+    } else if ((state == EAPOL_STATE_PAIRWISE) || (state == EAPOL_STATE_GROUP) || (state == EAPOL_STATE_ESTABLISHED)) {
+        switch (event) {
         case WIFI_MGMT_EVENT_RX_EAPOL:
             if (data_len < ETH_HLEN) {
                 wpa_printf("EAPOL: rx eapol length < %d\r\n", ETH_HLEN);
@@ -2990,26 +3193,26 @@ int wifi_wpa_sta_eapol_sm_step(int vif_idx, uint16_t event, uint8_t *data, uint3
     if (in_eapol_sm) {
         switch (event) {
 #ifdef CFG_8021x_EAP_TLS
-            case WIFI_MGMT_EVENT_EAP_SUCCESS:
-                wifi_wpa_eap_deinit(vif_idx);
-                ret = wifi_wpa_sta_eapol_key_sm_step(vif_idx, event, data, data_len);
-                break;
-            case WIFI_MGMT_EVENT_DISCONNECT:
-                wifi_wpa_eap_deinit(vif_idx);
-                break;
+        case WIFI_MGMT_EVENT_EAP_SUCCESS:
+            wifi_wpa_eap_deinit(vif_idx);
+            ret = wifi_wpa_sta_eapol_key_sm_step(vif_idx, event, data, data_len);
+            break;
+        case WIFI_MGMT_EVENT_DISCONNECT:
+            wifi_wpa_eap_deinit(vif_idx);
+            break;
 #endif
-            case WIFI_MGMT_EVENT_RX_EAPOL:
-                if (data_len < ETH_HLEN) {
-                    ret = -1;
-                    break;
-                }
-                ret = wpas_eap_rx_eapol(esm, (data + ETH_HLEN), (data_len - ETH_HLEN));
+        case WIFI_MGMT_EVENT_RX_EAPOL:
+            if (data_len < ETH_HLEN) {
+                ret = -1;
                 break;
-            case WIFI_MGMT_EVENT_SCAN_RESULT:
-                ret = wifi_wpa_sta_eapol_key_sm_step(vif_idx, event, data, data_len);
-                break;
-            default:
-                return 0;
+            }
+            ret = wpas_eap_rx_eapol(esm, (data + ETH_HLEN), (data_len - ETH_HLEN));
+            break;
+        case WIFI_MGMT_EVENT_SCAN_RESULT:
+            ret = wifi_wpa_sta_eapol_key_sm_step(vif_idx, event, data, data_len);
+            break;
+        default:
+            return 0;
         }
         if (ret < 0) {
             wifi_wpa_send_connect_fail_event(vif_idx);
@@ -3046,15 +3249,15 @@ int wifi_wpa_sta_sae_sm_step(int vif_idx, uint16_t event, uint8_t *data, uint32_
     }
 
     if (state == SAE_NOTHING) {
-        switch(event) {
+        switch (event) {
         case WIFI_MGMT_EVENT_EXTERNAL_AUTH_REQUIRED:
             wpas_sae_start(&sta->w_sae);
             break;
         default:
             goto unexpected_events;
         }
-     } else if ((state == SAE_COMMITTED) || (state == SAE_CONFIRMED)) {
-        switch(event) {
+    } else if ((state == SAE_COMMITTED) || (state == SAE_CONFIRMED)) {
+        switch (event) {
         case WIFI_MGMT_EVENT_RX_MGMT:
             ret = wpas_sae_frame_recved(&sta->w_sae, data, data_len);
             break;
@@ -3099,19 +3302,15 @@ void wifi_wpa_ft_auth_rsp(int vif_idx, void *ind_param)
     struct wifi_vif_tag *wvif = (struct wifi_vif_tag *)vif_idx_to_wvif(vif_idx);
 
     wpa_printf("FT Auth Response: vif_idx=%d, data_len=%d, bssid=" MAC_FMT "\n",
-                        vif_idx,
-                        ind->auth_ie_len,
-                        MAC_ARG_UINT8(wvif->sta.cfg.bssid));
+                        vif_idx, ind->auth_ie_len, MAC_ARG_UINT8(wvif->sta.cfg.bssid));
 
     wpa_ft_process_response(&wvif->sta.w_eapol, (const uint8_t *)ind->auth_ie_buf, ind->auth_ie_len,
-                0, (const uint8_t *)wvif->sta.cfg.bssid,
-                NULL, 0);
+                        0, (const uint8_t *)wvif->sta.cfg.bssid, NULL, 0);
 }
 
-void wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len)
+int wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len)
 {
-    wpa_printf("FT IEs set: vif_idx=%d, ie_len=%d\n", vif_idx, ie_len);
-    wpas_set_ft_ies(vif_idx, ie, ie_len);
+    return wpas_set_ft_ies(vif_idx, ie, ie_len);
 }
 
 int wifi_wpa_ft_reassociate(int vif_idx, uint8_t *data)
@@ -3128,12 +3327,20 @@ int wifi_wpa_ft_reassociate(int vif_idx, uint8_t *data)
     sys_memcpy(cfg->bssid, (uint8_t *)candidate.bssid.array, MAC_ADDR_LEN);
     cfg->channel = wifi_freq_to_channel(candidate.chan->freq);
 
+    ft = wvif->sta.ft;
+    if (ft) {
+        /* Mark FT over-the-air roaming in progress so that the FTE is
+         * included in the FT Authentication / (Re)Association Request IEs.
+         * The FT initial mobility domain association keeps ft_protocol == 0
+         * and therefore sends only the RSNE and MDE. */
+        ft->ft_protocol = 1;
+    }
+
     ret = wifi_wpa_gen_wpa_or_rsn_ie(vif_idx);
     if (ret) {
         return ret;
     }
 
-    ft = wvif->sta.ft;
     if (ft)
         wvif->sta.w_eapol.keys_cleared = ft->keys_cleared_backup;
     wpa_clear_keys(&wvif->sta.w_eapol, cfg->bssid);
@@ -3163,8 +3370,7 @@ int wifi_wpa_ft_reassociate_done(int vif_idx, void *ind_param)
     // validate the reassociation response
     ret = wpa_ft_validate_reassoc_resp(&config_sta->w_eapol,
                         ((const uint8_t *)ind_info->assoc_ie_buf + ind_info->assoc_req_ie_len),
-                        ind_info->assoc_rsp_ie_len,
-                        (const uint8_t *)wvif->sta.cfg.bssid);
+                        ind_info->assoc_rsp_ie_len, (const uint8_t *)wvif->sta.cfg.bssid);
 
     macif_tx_sta_add(config_sta->ap_id, 0);
 
@@ -3193,43 +3399,40 @@ int wifi_wpa_ap_sm_step(int vif_idx, uint16_t event, uint8_t *data, uint32_t dat
         macif_vif_wpa_rx_filter_set(vif_idx, MAC_STA_MGMT_RX_FILTER);
 
     if (ap->ap_state == WIFI_AP_STATE_INIT) {
-        switch (event)
-        {
-            case WIFI_MGMT_EVENT_START_AP_CMD:
-                ret = wpas_ap_start(vif_idx);
-                break;
-            default:
-                goto unexpected_events;
+        switch (event) {
+        case WIFI_MGMT_EVENT_START_AP_CMD:
+            ret = wpas_ap_start(vif_idx);
+            break;
+        default:
+            goto unexpected_events;
         }
     } else if (ap->ap_state == WIFI_AP_STATE_STARTED) {
-        switch (event)
-        {
-            case WIFI_MGMT_EVENT_RX_MGMT:
-                handle_ieee802_11_mgmt(&ap->w_ap, (struct wifi_frame_info *)data, (struct ieee80211_mgmt *)(data + sizeof(struct wifi_frame_info)));
-                break;
-            case WIFI_MGMT_EVENT_RX_EAPOL:
-                wpa_ap_rx_eapol(&ap->w_ap, (data + ETH_HLEN), (data_len - ETH_HLEN), (data + WIFI_ALEN));
-                break;
-            case WIFI_MGMT_EVENT_TX_MGMT_DONE:
-                ap_mgmt_tx_cb_handler(&ap->w_ap, (data + 1), (data_len - 1), data);
-                break;
-            case WIFI_MGMT_EVENT_STOP_AP_CMD:
-                if (data != NULL && data_len == 2) {
-                    deauth_reason = (data[0] | (data[1] << 8));
-                }
-                ret = wpas_ap_stop(vif_idx, deauth_reason);
-                break;
-            default:
-                goto unexpected_events;
+        switch (event) {
+        case WIFI_MGMT_EVENT_RX_MGMT:
+            handle_ieee802_11_mgmt(&ap->w_ap, (struct wifi_frame_info *)data, (struct ieee80211_mgmt *)(data + sizeof(struct wifi_frame_info)));
+            break;
+        case WIFI_MGMT_EVENT_RX_EAPOL:
+            wpa_ap_rx_eapol(&ap->w_ap, (data + ETH_HLEN), (data_len - ETH_HLEN), (data + WIFI_ALEN));
+            break;
+        case WIFI_MGMT_EVENT_TX_MGMT_DONE:
+            ap_mgmt_tx_cb_handler(&ap->w_ap, (data + 1), (data_len - 1), data);
+            break;
+        case WIFI_MGMT_EVENT_STOP_AP_CMD:
+            if (data != NULL && data_len == 2) {
+                deauth_reason = (data[0] | (data[1] << 8));
+            }
+            ret = wpas_ap_stop(vif_idx, deauth_reason);
+            break;
+        default:
+            goto unexpected_events;
         }
     } else {
-        switch (event)
-        {
-            case WIFI_MGMT_EVENT_STOP_AP_CMD:
-                ret = wpas_ap_stop(vif_idx, deauth_reason);
-                break;
-            default:
-                goto unexpected_events;
+        switch (event) {
+        case WIFI_MGMT_EVENT_STOP_AP_CMD:
+            ret = wpas_ap_stop(vif_idx, deauth_reason);
+            break;
+        default:
+            goto unexpected_events;
         }
     }
     if (ret) {
@@ -3317,12 +3520,26 @@ uint32_t wifi_wpa_auth_mode_2_akm(uint32_t auth_mode)
     case AUTH_MODE_WPA2:
     case AUTH_MODE_WPA_WPA2:
         wpa_akm = CO_BIT(MAC_AKM_PSK);
+#ifdef CFG_80211R
+        wpa_akm |= CO_BIT(MAC_AKM_FT_PSK);
+#endif /* CFG_80211R */
         break;
     case AUTH_MODE_WPA2_WPA3:
         wpa_akm = CO_BIT(MAC_AKM_PSK) | CO_BIT(MAC_AKM_SAE);
+#ifdef CFG_80211R
+        wpa_akm |= CO_BIT(MAC_AKM_FT_PSK);
+#ifdef MAC_AKM_FT_OVER_SAE
+        wpa_akm |= CO_BIT(MAC_AKM_FT_OVER_SAE);
+#endif /* MAC_AKM_FT_OVER_SAE */
+#endif /* CFG_80211R */
         break;
     case AUTH_MODE_WPA3:
         wpa_akm = CO_BIT(MAC_AKM_SAE);
+#ifdef CFG_80211R
+#ifdef MAC_AKM_FT_OVER_SAE
+        wpa_akm |= CO_BIT(MAC_AKM_FT_OVER_SAE);
+#endif /* MAC_AKM_FT_OVER_SAE */
+#endif /* CFG_80211R */
         break;
     case AUTH_MODE_UNKNOWN:
     default:
@@ -3342,10 +3559,8 @@ int wifi_wpa_akm_name(uint32_t akm, char *buf, int len)
         return -1;
     len -= 2; // keep space for ';' and '\0'
 
-    for (i = 0; i < ARRAY_SIZE(wpa_akm_str); i++)
-    {
-        if ((akm & CO_BIT(i)) && wpa_akm_str[i])
-        {
+    for (i = 0; i < ARRAY_SIZE(wpa_akm_str); i++) {
+        if ((akm & CO_BIT(i)) && wpa_akm_str[i]) {
             int akm_len = strlen(wpa_akm_str[i]);
             if (len < (akm_len + 1))
                 return -1;
@@ -3371,10 +3586,8 @@ int wifi_wpa_cipher_name(uint32_t cipher, char *buf, int len)
         return -1;
     len -= 2; // keep space for ';' and '\0'
 
-    for (i = 0; i < ARRAY_SIZE(wpa_cipher_str); i++)
-    {
-        if ((cipher & CO_BIT(i)) && wpa_cipher_str[i])
-        {
+    for (i = 0; i < ARRAY_SIZE(wpa_cipher_str); i++) {
+        if ((cipher & CO_BIT(i)) && wpa_cipher_str[i]) {
             int cipher_len = strlen(wpa_cipher_str[i]);
             if (len < (cipher_len + 1))
                 return -1;

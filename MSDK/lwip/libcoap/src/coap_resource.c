@@ -1,6 +1,6 @@
 /* coap_resource.c -- generic resource handling
  *
- * Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -265,6 +265,9 @@ coap_resource_init(coap_str_const_t *uri_path, int flags) {
   r = (coap_resource_t *)coap_malloc_type(COAP_RESOURCE, sizeof(coap_resource_t));
   if (r) {
     memset(r, 0, sizeof(coap_resource_t));
+#if COAP_THREAD_SAFE
+    coap_lock_init(&r->lock);
+#endif /* COAP_THREAD_SAFE */
 
     if (!(flags & COAP_RESOURCE_FLAGS_RELEASE_URI)) {
       /* Need to take a copy if caller is not providing a release request */
@@ -299,6 +302,9 @@ coap_resource_unknown_init2(coap_method_handler_t put_handler, int flags) {
   r = (coap_resource_t *)coap_malloc_type(COAP_RESOURCE, sizeof(coap_resource_t));
   if (r) {
     memset(r, 0, sizeof(coap_resource_t));
+#if COAP_THREAD_SAFE
+    coap_lock_init(&r->lock);
+#endif /* COAP_THREAD_SAFE */
     r->is_unknown = 1;
     /* Something unlikely to be used, but it shows up in the logs */
     r->uri_path = coap_new_str_const(coap_unknown_resource_uri, sizeof(coap_unknown_resource_uri)-1);
@@ -333,6 +339,9 @@ coap_resource_proxy_uri_init2(coap_method_handler_t handler,
   if (r) {
     size_t i;
     memset(r, 0, sizeof(coap_resource_t));
+#if COAP_THREAD_SAFE
+    coap_lock_init(&r->lock);
+#endif /* COAP_THREAD_SAFE */
     r->is_proxy_uri = 1;
     /* Something unlikely to be used, but it shows up in the logs */
     r->uri_path = coap_new_str_const(coap_proxy_resource_uri, sizeof(coap_proxy_resource_uri)-1);
@@ -385,6 +394,9 @@ coap_resource_reverse_proxy_init(coap_method_handler_t handler, int flags) {
   r = (coap_resource_t *)coap_malloc_type(COAP_RESOURCE, sizeof(coap_resource_t));
   if (r) {
     memset(r, 0, sizeof(coap_resource_t));
+#if COAP_THREAD_SAFE
+    coap_lock_init(&r->lock);
+#endif /* COAP_THREAD_SAFE */
     r->is_unknown = 1;
     /* Something unlikely to be used, but it shows up in the logs */
     r->uri_path = coap_new_str_const(coap_rev_proxy_resource_uri,
@@ -517,7 +529,7 @@ coap_free_resource(coap_resource_t *resource) {
       resource->context->observe_deleted(obs->session, obs,
                                          resource->context->observe_user_data);
     coap_session_release_lkd(obs->session);
-    coap_delete_pdu(obs->pdu);
+    coap_delete_pdu_lkd(obs->pdu);
     coap_delete_cache_key(obs->cache_key);
     coap_free_type(COAP_SUBSCRIPTION, obs);
   }
@@ -867,7 +879,7 @@ coap_add_observer(coap_resource_t *resource,
                                                cache_ignore_options,
                                                sizeof(cache_ignore_options)/sizeof(cache_ignore_options[0]));
     if (cache_key == NULL) {
-      coap_delete_pdu(s->pdu);
+      coap_delete_pdu_lkd(s->pdu);
       coap_delete_cache_key(cache_key);
       coap_free_type(COAP_SUBSCRIPTION, s);
       return NULL;
@@ -1022,7 +1034,7 @@ coap_delete_observer_internal(coap_resource_t *resource, coap_session_t *session
   if (resource->subscribers) {
     LL_DELETE(resource->subscribers, s);
     coap_session_release_lkd(session);
-    coap_delete_pdu(s->pdu);
+    coap_delete_pdu_lkd(s->pdu);
     coap_delete_cache_key(s->cache_key);
     coap_free_type(COAP_SUBSCRIPTION, s);
   }
@@ -1086,7 +1098,7 @@ coap_delete_observers(coap_context_t *context, coap_session_t *session) {
         assert(resource->subscribers);
         LL_DELETE(resource->subscribers, s);
         coap_session_release_lkd(session);
-        coap_delete_pdu(s->pdu);
+        coap_delete_pdu_lkd(s->pdu);
         coap_delete_cache_key(s->cache_key);
         coap_free_type(COAP_SUBSCRIPTION, s);
       }
@@ -1162,7 +1174,7 @@ coap_notify_observers(coap_context_t *context, coap_resource_t *r,
         context->observe_pending = 1;
         coap_log_debug("coap_check_notify: cannot add token, resource stays "
                        "partially dirty\n");
-        coap_delete_pdu(response);
+        coap_delete_pdu_lkd(response);
         continue;
       }
 
@@ -1215,17 +1227,32 @@ coap_notify_observers(coap_context_t *context, coap_resource_t *r,
         coap_log_debug("call custom handler for resource '%*.*s' (4)\n",
                        (int)r->uri_path->length, (int)r->uri_path->length,
                        r->uri_path->s);
-        coap_lock_callback_release(obs->session->context,
-                                   h(r, obs->session, obs->pdu, query, response),
-                                   /* context is being freed off */
-                                   return);
+
+        /* obs may get deleted during callback (potentially by another thread) */
+        if (r->flags & COAP_RESOURCE_SAFE_REQUEST_HANDLER) {
+          coap_lock_callback_release(obs->session->context,
+                                     h(r, obs->session, obs->pdu, query, response),
+                                     /* context is being freed off */
+                                     coap_delete_string(query);
+                                     coap_delete_pdu_lkd(response);
+                                     coap_session_release_lkd(obs_session);
+                                     return);
+        } else {
+          coap_lock_specific_callback_release(&r->lock,
+                                              h(r, obs->session, obs->pdu, query, response),
+                                              /* context is being freed off */
+                                              coap_delete_string(query);
+                                              coap_delete_pdu_lkd(response);
+                                              coap_session_release_lkd(obs_session);
+                                              return);
+        }
 
         /* Check validity of response code */
         if (!coap_check_code_class(obs->session, response)) {
           coap_log_warn("handle_request: Invalid PDU response code (%d.%02d)\n",
                         COAP_RESPONSE_CLASS(response->code),
                         response->code & 0x1f);
-          coap_delete_pdu(response);
+          coap_delete_pdu_lkd(response);
           return;
         }
 
@@ -1274,17 +1301,25 @@ coap_notify_observers(coap_context_t *context, coap_resource_t *r,
 #if COAP_Q_BLOCK_SUPPORT
 finish:
 #endif /* COAP_Q_BLOCK_SUPPORT */
-      if (COAP_INVALID_MID == mid && obs) {
-        coap_subscription_t *s;
-        coap_log_debug("coap_check_notify: sending failed, resource stays "
-                       "partially dirty\n");
-        LL_FOREACH(r->subscribers, s) {
-          if (s == obs) {
-            /* obs not deleted during coap_send_internal() */
-            obs->dirty = 1;
-            break;
+      if (COAP_INVALID_MID == mid) {
+        coap_log_debug("*  %s: coap_check_notify: sending failed, resource stays "
+                       "partially dirty\n", coap_session_str(obs_session));
+        if (obs) {
+          coap_subscription_t *s;
+          /*
+           * obs may have been deleted in coap_send_internal() or
+           * coap_send_q_block2().
+           */
+          LL_FOREACH(r->subscribers, s) {
+            if (s == obs) {
+              break;
+            }
           }
+          if (s == NULL)
+            obs = NULL;
         }
+        if (obs)
+          obs->dirty = 1;
         r->partiallydirty = 1;
         context->observe_pending = 1;
       }

@@ -130,6 +130,16 @@
 			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/common/dragonfly.c</locationURI>
 		</link>
 		<link>
+			<name>wpa_supplicant/sae_pk.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/common/sae_pk.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/sae_pk_gen.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/common/sae_pk_gen.c</locationURI>
+		</link>
+		<link>
 			<name>wpa_supplicant/driver_common.c</name>
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/drivers/driver_common.c</locationURI>
@@ -193,6 +203,26 @@
 			<name>wpa_supplicant/md5-internal.c</name>
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/crypto/md5-internal.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/nan_de.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/common/nan_de.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/nan_supplicant.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/wpa_supplicant/nan_supplicant.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/notify.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/wpa_supplicant/notify.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/offchannel.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/wpa_supplicant/offchannel.c</locationURI>
 		</link>
 		<link>
 			<name>wpa_supplicant/op_classes.c</name>
@@ -503,6 +533,11 @@
 			<name>wpa_supplicant/ap/mbo_ap.c</name>
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/ap/mbo_ap.c</locationURI>
+		</link>
+		<link>
+			<name>wpa_supplicant/ap/nan_usd_ap.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/wpa_supplicant/src/ap/nan_usd_ap.c</locationURI>
 		</link>
 		<link>
 			<name>wpa_supplicant/ap/neighbor_db.c</name>

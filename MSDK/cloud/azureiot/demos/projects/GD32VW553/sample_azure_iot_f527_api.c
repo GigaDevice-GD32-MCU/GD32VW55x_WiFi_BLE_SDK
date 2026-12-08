@@ -229,6 +229,9 @@ AzureIoTResult_t azure_iot_hub_symkey_update(const uint8_t *symkey, uint8_t symk
 
 AzureIoTResult_t azure_iot_hub_x509cert_update(const uint8_t *x509cert, uint32_t x509cert_len)
 {
+    if ((!x509cert) || (x509cert_len == 0))
+        return eAzureIoTErrorInvalidArgument;
+
     if (azure_iot_hub_local_info.pucx509Cert != NULL) {
         sys_mfree(azure_iot_hub_local_info.pucx509Cert);
         azure_iot_hub_local_info.pucx509Cert = NULL;
@@ -240,7 +243,7 @@ AzureIoTResult_t azure_iot_hub_x509cert_update(const uint8_t *x509cert, uint32_t
         return eAzureIoTErrorOutOfMemory;
     }
 
-    sys_memcpy(azure_iot_hub_local_info.pucDeviceSymmetricKey, x509cert, x509cert_len);
+    sys_memcpy(azure_iot_hub_local_info.pucx509Cert, x509cert, x509cert_len);
     azure_iot_hub_local_info.ulx509CertLength = x509cert_len;
 
     return eAzureIoTSuccess;
@@ -844,6 +847,10 @@ azure_iot_at_data_t *azure_iot_at_data_construct(int topic_len, uint8_t *topic, 
 {
     azure_iot_at_data_t *tmp;
 
+    if ((topic_len <= 0) || (topic == NULL) || (payload_len <= 0) || (payload == NULL)) {
+        return NULL;
+    }
+
     tmp = sys_malloc(sizeof(azure_iot_at_data_t));
     if(!tmp) {
         return NULL;
@@ -872,6 +879,10 @@ azure_iot_at_data_t *azure_iot_at_data_construct(int topic_len, uint8_t *topic, 
 azure_iot_at_data_t *azure_iot_at_data_nopayload_construct(int topic_len, uint8_t *topic, int payload_len, uint8_t *payload)
 {
     azure_iot_at_data_t *tmp;
+
+    if ((topic_len <= 0) || (topic == NULL) || (payload_len < 0)) {
+        return NULL;
+    }
 
     tmp = sys_malloc(sizeof(azure_iot_at_data_t));
     if(!tmp) {

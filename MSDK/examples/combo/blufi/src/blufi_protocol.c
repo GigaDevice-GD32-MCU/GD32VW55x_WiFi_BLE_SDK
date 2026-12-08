@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2015-2022 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  */
 
 #include <stdint.h>
@@ -420,6 +420,10 @@ void btc_blufi_protocol_handler(uint8_t type, uint8_t *data, int len)
             break;
         case BLUFI_TYPE_DATA_SUBTYPE_CUSTOM_DATA:
             custom_data = (uint8_t *)sys_malloc(len + 1);
+            if (custom_data == NULL) {
+                dbg_print(ERR, "blufi custom data malloc failed\r\n");
+                break;
+            }
             sys_memcpy(custom_data, data, len);
             custom_data[len] = '\0';
             dbg_print(NOTICE, "blufi receive custom data: %s\r\n", custom_data);

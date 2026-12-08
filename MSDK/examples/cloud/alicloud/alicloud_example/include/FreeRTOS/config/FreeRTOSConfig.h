@@ -82,6 +82,7 @@
  * See http://www.freertos.org/a00110.html.
  */
 #include "wrapper_os_config.h"
+#include "stdio.h"
 
 /*----------------------------------------------------------*/
 #define configUSE_PREEMPTION            1

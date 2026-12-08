@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -380,6 +380,7 @@ void ble_init(bool all)
 {
     ble_status_t ret;
     ble_init_param_t param = {0};
+    ble_task_param_t task_param = {0};
 
     ble_os_api_t os_interface = {
       .os_malloc = sys_malloc,
@@ -421,12 +422,12 @@ void ble_init(bool all)
     param.role |= BLE_GAP_ROLE_CENTRAL;
 #endif
 
-    param.ble_task_stack_size = BLE_STACK_TASK_STACK_SIZE;
-    param.ble_task_priority = BLE_STACK_TASK_PRIORITY;
+    task_param.ble_task_stack_size = BLE_STACK_TASK_STACK_SIZE;
+    task_param.ble_task_priority = BLE_STACK_TASK_PRIORITY;
 
 #if (BLE_APP_SUPPORT)
-    param.ble_app_task_stack_size = BLE_APP_TASK_STACK_SIZE;
-    param.ble_app_task_priority = BLE_APP_TASK_PRIORITY;
+    task_param.ble_app_task_stack_size = BLE_APP_TASK_STACK_SIZE;
+    task_param.ble_app_task_priority = BLE_APP_TASK_PRIORITY;
     param.keys_user_mgr = app_sec_user_key_mgr_get();
     param.pairing_mode = BLE_GAP_PAIRING_SECURE_CONNECTION | BLE_GAP_PAIRING_LEGACY;
     param.privacy_cfg = BLE_GAP_PRIV_CFG_PRIV_EN_BIT;
@@ -462,6 +463,14 @@ void ble_init(bool all)
     raw_flash_erase_handler_register(ble_flash_erase_handler);
     /* The BLE interrupt must be enabled after ble_sw_init. */
     ble_irq_enable();
+
+    /* Create BLE tasks last since they may preempt the caller and run immediately */
+    if (ret == BLE_ERR_NO_ERROR) {
+        ret = ble_sw_task_create(&task_param);
+        if (ret != BLE_ERR_NO_ERROR) {
+            dbg_print(ERR, "ble task create fail status 0x%x", ret);
+        }
+    }
 #else
 #ifdef CFG_VIRTUAL_HCI_MODE
     tkl_virtual_hci_init();

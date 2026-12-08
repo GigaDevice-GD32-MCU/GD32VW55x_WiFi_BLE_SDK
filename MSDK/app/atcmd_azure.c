@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -423,6 +423,7 @@ static void at_azure_cert(int argc, char **argv)
     uint32_t hash_len;
     char *cert;
     uint32_t cert_len;
+    char *endptr = NULL;
     int ret;
 
     if (argc != 4) {
@@ -430,9 +431,9 @@ static void at_azure_cert(int argc, char **argv)
         goto Error;
     }
 
-    hash_len = atoi(argv[1]);
-    if (hash_len > 32) {
-        AT_TRACE("AT+AZCRT: hash len > 32.\r\n");
+    hash_len = (uint32_t)strtoul(argv[1], &endptr, 10);
+    if ((*endptr != '\0') || (hash_len == 0) || (hash_len > sizeof(hash))) {
+        AT_TRACE("AT+AZCRT: invalid hash len.\r\n");
         goto Error;
     }
     ret = at_str2hex(argv[2], hash, &hash_len);
@@ -440,7 +441,11 @@ static void at_azure_cert(int argc, char **argv)
         AT_TRACE("AT+AZCRT: hash parse failed.\r\n");
         goto Error;
     }
-    cert_len = atoi(argv[3]);
+    cert_len = (uint32_t)strtoul(argv[3], &endptr, 10);
+    if ((*endptr != '\0') || (cert_len == 0) || (cert_len > HAU_DMA_BLOCK_SIZE)) {
+        AT_TRACE("AT+AZCRT: invalid cert len.\r\n");
+        goto Error;
+    }
     cert = sys_malloc(cert_len);
     if (NULL == cert) {
         AT_TRACE("AT+AZCRT: alloc cert failed.\r\n");
@@ -487,6 +492,7 @@ static void at_azure_symkey(int argc, char **argv)
     uint8_t key[AES_KEY_SZ];
     char *symkey = NULL;
     uint8_t *input, *output;
+    char *endptr = NULL;
     int ret, i, len;
 
     if (argc != 3) {
@@ -498,7 +504,12 @@ static void at_azure_symkey(int argc, char **argv)
         key[i] = i;
     }
 
-    cipher_len = atoi(argv[1]) + 1;
+    cipher_len = (uint32_t)strtoul(argv[1], &endptr, 10);
+    if ((*endptr != '\0') || (cipher_len == 0) || (cipher_len > HAU_DMA_BLOCK_SIZE)) {
+        AT_TRACE("AT+AZSYMKEY: invalid cipher len.\r\n");
+        goto Error;
+    }
+    cipher_len += 1;
     cipher = sys_zalloc(cipher_len);
     symkey = sys_zalloc(cipher_len);
     if ((NULL == cipher) || (NULL == symkey)) {

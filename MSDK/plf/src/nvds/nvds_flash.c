@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -714,11 +714,18 @@ static int flash_env_check(uint32_t start_addr, uint32_t size)
 {
     struct nvds_flash_env_tag *flash_env;
 
+    if (size == 0)
+        return NVDS_ERR(NVDS_E_INVAL_PARAM);
+
+    /* overflow check: start_addr + size must not wrap around */
+    if ((start_addr + size) < start_addr)
+        return NVDS_ERR(NVDS_E_INVAL_PARAM);
+
     /* check start range whether if overlap */
     flash_env = (struct nvds_flash_env_tag *)list_pick(&nvds_flash_list);
     while (flash_env) {
-        if (((start_addr + size) < flash_env->base_addr)
-            || (start_addr > (flash_env->base_addr + flash_env->length))) {
+        if (((start_addr + size - 1) < flash_env->base_addr)
+            || (start_addr > (flash_env->base_addr + flash_env->length - 1))) {
             flash_env = (struct nvds_flash_env_tag*)list_next(&flash_env->list_hdr);
             continue;
         } else {
@@ -1538,6 +1545,7 @@ static int namespace_create(struct nvds_flash_env_tag *flash_env, const char* na
 {
     struct namespace_info* new_ns;
     uint8_t ns_idx;
+    uint32_t ns_len;
     bool ns_state;
     int ret;
 
@@ -1561,12 +1569,16 @@ static int namespace_create(struct nvds_flash_env_tag *flash_env, const char* na
 
     /* create new namespace */
     ret = data_element_put(flash_env, 0, namespace, &ns_idx, 1);
-    NVDS_ERR_RET(ret == NVDS_ERR(NVDS_OK), ret);
+    if (ret != NVDS_ERR(NVDS_OK)) {
+        sys_mfree(new_ns);
+        return ret;
+    }
 
     ns_state_set(flash_env->ns_states, ns_idx, true);
 
-    sys_memcpy(new_ns->name, namespace, strlen(namespace));
-    new_ns->name[strlen(namespace) + 1] = 0;
+    ns_len = strlen(namespace);
+    sys_memcpy(new_ns->name, namespace, ns_len);
+    new_ns->name[ns_len] = 0;
     new_ns->index = ns_idx;
     list_push_back(&flash_env->ns_list, &new_ns->list_hdr);
     *index = ns_idx;
@@ -2515,13 +2527,17 @@ void *nvds_flash_init(uint32_t start_addr, uint32_t size, const char *label)
 {
     struct nvds_flash_env_tag *flash_env;
 
-    if(flash_env_check(start_addr, size))
+    if(flash_env_check(start_addr, size)) {
+        printf("nvds flash env check failed, please check the flash address and size\r\n");
         return NULL;
+    }
 
     if (!nvds_mutex) {
         sys_mutex_init(&nvds_mutex);
-        if (!nvds_mutex)
+        if (!nvds_mutex) {
+            printf("nvds flash env init failed, mutex create failed\r\n");
             return NULL;
+        }
     }
 
     flash_env = sys_malloc(sizeof(struct nvds_flash_env_tag));
@@ -2529,8 +2545,10 @@ void *nvds_flash_init(uint32_t start_addr, uint32_t size, const char *label)
         goto exit;
     sys_memset(flash_env, 0, sizeof(struct nvds_flash_env_tag));
 
-    if (NVDS_ERR(NVDS_OK) != nvds_flash_env_init(flash_env, start_addr, size, label))
+    if (NVDS_ERR(NVDS_OK) != nvds_flash_env_init(flash_env, start_addr, size, label)) {
+        printf("nvds flash env init failed\r\n");
         goto exit;
+    }
 
     return (void *)flash_env;
 exit:
@@ -2792,6 +2810,33 @@ int nvds_find_all_namespace(void *handle, found_namespace_cb cb)
     return NVDS_OK;
 }
 
+void* nvds_get_handle_from_label(const char *nvds_label)
+{
+    struct nvds_flash_env_tag *flash_env;
+    const char *label = nvds_label;
+    uint32_t len;
+
+    if(!label) {
+        label = LABEL_INNER_NVDS_FLASH;
+    }
+
+    len = strlen(label);
+
+    /* find the one from nvds_flash_list by label */
+    flash_env = (struct nvds_flash_env_tag *)list_pick(&nvds_flash_list);
+    while (flash_env) {
+        if(strlen(flash_env->label) == len && !sys_memcmp(flash_env->label, label, len))
+            break;
+
+        flash_env = (struct nvds_flash_env_tag*)list_next(&flash_env->list_hdr);
+    }
+
+    if (!flash_env) {
+        return NULL;
+    }
+
+    return (void *)flash_env;
+}
 #else /* NVDS_FLASH_SUPPORT */
 int nvds_flash_internal_init()
 {

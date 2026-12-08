@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2021, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -120,79 +120,75 @@ const size_t mqtt_baidu_client_private_key_len = sizeof(mqtt_baidu_client_privat
 
 const char mqtt_mosquitto_ca[] =
 "-----BEGIN CERTIFICATE-----\r\n" \
-"MIIDbzCCAlcCFGQclt1+JCi4oDu68EDyXIm0KJ9OMA0GCSqGSIb3DQEBCwUAMHQx\r\n" \
-"CzAJBgNVBAYTAkNOMQswCQYDVQQIDAJITjELMAkGA1UEBwwCQ1MxDzANBgNVBAoM\r\n" \
-"BkZOTElOSzELMAkGA1UECwwCRk4xCzAJBgNVBAMMAlRTMSAwHgYJKoZIhvcNAQkB\r\n" \
-"FhFlbWFpbEBleGFtcGxlLmNvbTAeFw0yMzA5MjcxMTAwMjhaFw0zMzA5MjQxMTAw\r\n" \
-"MjhaMHQxCzAJBgNVBAYTAkNOMQswCQYDVQQIDAJITjELMAkGA1UEBwwCQ1MxDzAN\r\n" \
-"BgNVBAoMBkZOTElOSzELMAkGA1UECwwCRk4xCzAJBgNVBAMMAlRTMSAwHgYJKoZI\r\n" \
-"hvcNAQkBFhFlbWFpbEBleGFtcGxlLmNvbTCCASIwDQYJKoZIhvcNAQEBBQADggEP\r\n" \
-"ADCCAQoCggEBALRF35NLDDFDw9HV/AWxvsi5mz2kdGfSTtrasPAUJDGjbgg4PBvZ\r\n" \
-"4U2XDxH90i2reOBcuxeTFngkBENtvtkEKCkbcD3UPICNoQunwKW1R2B3OBk9M1xm\r\n" \
-"Km4pd9XZlRl7d6NSnM0WEsShpCePtDFkwJYiHKGsMDIiAYWOS4twRS8larydw1bV\r\n" \
-"DvMP6wsnpSJIRv3MtyiifmnHCZk9NnHk3r1iBIcJWVOhnPdUto6MKNWm6Iqz8op7\r\n" \
-"XkykRjvoGbo3vUCsvlI+I4qCE486dl7/C8BLSnga+nv2VtCKGmznGMS28ztBibXY\r\n" \
-"GCR2K7EjbaqUmaJqjs44jehppie5hzEy9GECAwEAATANBgkqhkiG9w0BAQsFAAOC\r\n" \
-"AQEAYgk7efzakip6v//469e3wQDZ5IAZemr2AIyxCp7dxSLO2AMPVK455xWiQp3R\r\n" \
-"Ko2u2o8EIOd7jdh5yDUl/La/LFTeJAJVqzpXKRaU7gHEBmGDd7anCHE8nnlQ8XlB\r\n" \
-"law8wW0zgTz0A3sP88+WNQ6lg+oSkMytlZItydqWLgdj22gmJlixgdt0fmUYoW02\r\n" \
-"68uKveaacdxXpygGIU4VphoQM4mbfOl5H1qkmKFLqA5aGS8pl0Kf20sm1BYmpnLI\r\n" \
-"r2BfCKn2uQn+fQBKu0Zv221/rXdlWkXA8stgL0gTb4r4QrKTv7cjTr//RO7z9GHX\r\n" \
-"rVpPGbOEhZgZpUkWkFU7CQxakg==\r\n" \
+"MIIDIDCCAggCCQD13otqCNU1MTANBgkqhkiG9w0BAQsFADBSMQswCQYDVQQGEwJD\r\n" \
+"TjELMAkGA1UECAwCSlMxCzAJBgNVBAcMAlNaMQswCQYDVQQKDAJHRDELMAkGA1UE\r\n" \
+"CwwCR0QxDzANBgNVBAMMBlJvb3RDQTAeFw0yNjA2MDIwNjMxMTNaFw0zNjA1MzAw\r\n" \
+"NjMxMTNaMFIxCzAJBgNVBAYTAkNOMQswCQYDVQQIDAJKUzELMAkGA1UEBwwCU1ox\r\n" \
+"CzAJBgNVBAoMAkdEMQswCQYDVQQLDAJHRDEPMA0GA1UEAwwGUm9vdENBMIIBIjAN\r\n" \
+"BgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAraeyaMCyYlnrlZnMJMMuSqcX90c2\r\n" \
+"bgEd7BBbCZ2HMHtPufjDRJx6u29ZRoMzZWRa+BKc8sMXhOMgrRz3ZZXjoa8EyHUT\r\n" \
+"eOZnQ4LcgA+SSp9ciZrh6YDrPDxQF+Uf5a4yhnvZ8TFBp8AIrOZ6NnVfARFP9DoR\r\n" \
+"zKEV4poPkBqu3uaVTE95x14WBQl5fW2fvImCR4H8Iz0DsUcMCiFRy8fnBPEDMwb3\r\n" \
+"SZLkWRw+ClFhS1z+OiLKjnYhIhaUgpZ0Y+Z0dcks+TOlHqPYw0C5hL2nd6OM8pAG\r\n" \
+"zytSMeGlAfoRhhfOuEZMFpAfi62ZY4mmFsD68e9PqhDwRVZCicWkRUAKIQIDAQAB\r\n" \
+"MA0GCSqGSIb3DQEBCwUAA4IBAQATIzly6UdVII2K2KNBCjYBWPLoUQBlfKeKBdCT\r\n" \
+"+VLAbe59OSH7yFr6StJfzZ3kkNNgHI4cog88868WFsNNiwkVFNSCowa3o+y2gnaA\r\n" \
+"wWkXOF5FEhoH6CyXc2V2HQ/S100uEulvnROib0V4YnUmsGzEmBUtPFiFR1DK456Z\r\n" \
+"fyqIB2G+StZAI4Yi4R4zxZlgXXJZtRyKjIvLSYepw0p98T+zAmEbNMMUHtWq21t0\r\n" \
+"ckCwqFzHFXBttXNtRhQi3pHafzf1NL5tGJpf6r9sxGWFrjkM3lmQEn43INnmoxzE\r\n" \
+"L3RAbyuutAJy2j0jeffJrqD02be3vRHfpc2rJWbeN6UOEp98\r\n" \
 "-----END CERTIFICATE-----\r\n";
 const size_t mqtt_mosquitto_ca_len = sizeof(mqtt_mosquitto_ca);
 
 const char mqtt_mosquitto_client_crt[] =
 "-----BEGIN CERTIFICATE-----\r\n" \
-"MIIDdzCCAl8CFGC+YgH4GxeJuZjCmue/4yfUBZgcMA0GCSqGSIb3DQEBCwUAMHQx\r\n" \
-"CzAJBgNVBAYTAkNOMQswCQYDVQQIDAJITjELMAkGA1UEBwwCQ1MxDzANBgNVBAoM\r\n" \
-"BkZOTElOSzELMAkGA1UECwwCRk4xCzAJBgNVBAMMAlRTMSAwHgYJKoZIhvcNAQkB\r\n" \
-"FhFlbWFpbEBleGFtcGxlLmNvbTAeFw0yMzA5MjgwNTQ5MjdaFw0zMzA5MjUwNTQ5\r\n" \
-"MjdaMHwxCzAJBgNVBAYTAkNOMQswCQYDVQQIDAJaSjELMAkGA1UEBwwCSFoxDzAN\r\n" \
-"BgNVBAoMBkZOTElOSzEOMAwGA1UECwwFRGVsdGExDTALBgNVBAMMBE5hbWUxIzAh\r\n" \
-"BgkqhkiG9w0BCQEWFHpoYW5nc2FuQGV4YW1wbGUuY29tMIIBIjANBgkqhkiG9w0B\r\n" \
-"AQEFAAOCAQ8AMIIBCgKCAQEAzAFYTnyDrOLkJdvV+d+iIknTTF5P89n55z6F2lCS\r\n" \
-"AK1KPb2+B0hT6rdFExNaxtDodYo3tkc5+QabGPxB4h338dPK6e6pjPN59xTa+wJ0\r\n" \
-"Rnhn83iv9OqSwEIpml7lSpQRZ9xrHxbANAQyg/4RtYmBI9UVsdtsZhgDhvTeJx1M\r\n" \
-"ofpCZ4bbBtkSl8tXlSZc/QXZ0CzSZHQKOeJ7bJqE4ChkhozO7XLhBiro+sYGnyBA\r\n" \
-"pbI21V5mqNprPzCQhckWFr+HUnHCb9aB0sJwjW/KXkdb/AqlumE3gYhQZScCCsu4\r\n" \
-"27s0jtH22tqgagOOIdB8WLXZKYgsiSfS4hElJAvLDFbjKwIDAQABMA0GCSqGSIb3\r\n" \
-"DQEBCwUAA4IBAQCNmuc74O2xtBHuVXSI7a2+dvWzBJBb06ncsKB2CSpgIy9sHJJQ\r\n" \
-"wSOpkEREZyhHVQZ51upPY/RAevigSs4rz8rN1Ko6swHPKWPDdb9T54NxcX0mU8e5\r\n" \
-"oYkDNayv9Xf0dzNoa4eI+dI6nPAPpKuMtEq/E5bILI9PX8zEIEebsUU47r5QLB1k\r\n" \
-"HF8oxscke7tC5VZZHHsgkb4xZUmUFZtAejEI95rmS5arCLZoiLpvf3eteOJ3fk6A\r\n" \
-"f8FgvLK+zuiiwYn3bnZm4S/aHlqFqU9DTePO7UOL9LsQEdXf2ING74MhkHvLEaF/\r\n" \
-"1dYM1aJ3IDQ08Gxr2itiwGj2Ofl3hVdUFcw0\r\n" \
+"MIIDJDCCAgwCCQDlopPCr0GQOjANBgkqhkiG9w0BAQsFADBSMQswCQYDVQQGEwJD\r\n" \
+"TjELMAkGA1UECAwCSlMxCzAJBgNVBAcMAlNaMQswCQYDVQQKDAJHRDELMAkGA1UE\r\n" \
+"CwwCR0QxDzANBgNVBAMMBlJvb3RDQTAeFw0yNjA2MDIwNjM5MTVaFw0zNjA1MzAw\r\n" \
+"NjM5MTVaMFYxCzAJBgNVBAYTAkNOMQswCQYDVQQIDAJKUzELMAkGA1UEBwwCU1ox\r\n" \
+"CzAJBgNVBAoMAkdEMQswCQYDVQQLDAJHRDETMBEGA1UEAwwKQ2xpZW50Q2VydDCC\r\n" \
+"ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAOKJvHPXnyz1ADBzd1mzQ0vb\r\n" \
+"pI+YK3s70gQu28dbykd4EvIqux+tokB7XXl/zCGBqNUrJa2M2XPHNSgZ7//Z1g2i\r\n" \
+"kWcAbCeD4A1mvOYdM7DtmoPTYBPrxDK6wqmRU20ve19WT37gGBrZainvGHPJKpOD\r\n" \
+"VPh3eql303m77tfYpPur+g3HSgjqmldrZhPADCj1FSYcjyc1nSZSZEaYblcM0Nf+\r\n" \
+"yTmaIkLJVQQePcPnLCQ956VqOZgZLD2VO5agixE/nWs5kbz4+NQfZPqsYYRmrr7P\r\n" \
+"emUbJO3kig5UtisCrAzuJ9ymFdirBXzqTHfacwtpusf4WmKvfMdf1CUhylVn1HcC\r\n" \
+"AwEAATANBgkqhkiG9w0BAQsFAAOCAQEADufIHKcJiiH7+0KqlxFk8TvM05asA+p/\r\n" \
+"AoUBVFIpwniU/498FH3ImRsrfrRAod8zw633+9zWv8i0iCT2y29eO+yMmuptfRnd\r\n" \
+"Xv3HmKytjofUxrr6kDCrh2MePUKyh++KFR6Kf4TbkrgfWVVRaDvb9a/zBVlUl1Sd\r\n" \
+"ODjXbqOMqUH1eJi1AY52RB6D3ROu4UM0HGplTPyEtiKqgrRrLEzkGLcrPU90FOyk\r\n" \
+"vN0dFLpcLhcLLzENpeCveQ/nDl1F4PleujqZmmPk38NLk9sQGlib7aqg0CD6Wxxd\r\n" \
+"Ka8UhPiB40EY5MXf4KalYizjKO6BVuySt+VtEGRCzQ2wuCgEAHbqIw==\r\n" \
 "-----END CERTIFICATE-----\r\n";
 const size_t mqtt_mosquitto_client_crt_len = sizeof(mqtt_mosquitto_client_crt);
 
 const char mqtt_mosquitto_client_private_key[] =
 "-----BEGIN RSA PRIVATE KEY-----\r\n" \
-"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\r\n" \
+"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\r\n" \
 "-----END RSA PRIVATE KEY-----\r\n";
 const size_t mqtt_mosquitto_client_private_key_len = sizeof(mqtt_mosquitto_client_private_key);
 

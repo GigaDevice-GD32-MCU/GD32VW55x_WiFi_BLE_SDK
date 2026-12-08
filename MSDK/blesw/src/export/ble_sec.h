@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -73,6 +73,7 @@ typedef struct
 {
     uint8_t                         conidx;      /*!< Connection index */
     bool                            sc;          /*!< Is Secure connection pairing */
+    bool                            encrypted;   /*!< Is BLE connection encrypted */
     ble_gap_sec_bond_data_t         bond_info;   /*!< BLE security module bond info */
 } ble_sec_pairing_success_t;
 

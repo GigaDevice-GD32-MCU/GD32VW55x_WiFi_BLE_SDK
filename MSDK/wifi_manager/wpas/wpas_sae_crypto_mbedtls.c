@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -1820,13 +1820,12 @@ size_t crypto_ecdh_prime_len(struct crypto_ecdh *ecdh)
  * crypto_ecdh_get_pubkey - Retrieve Public from ECDH context
  * @ecdh: ECDH context from crypto_ecdh_init() or crypto_ecdh_init2()
  * @inc_y: Whether public key should include y coordinate (explicit form)
- * @pub_len: The pub length need to returned from func
  * or not (compressed form)
  * Returns: Binary data f the public key or %NULL on failure
  */
-uint8_t *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y, size_t *pub_len)
+struct wpabuf *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y)
 {
-    uint8_t *pub;
+    struct wpabuf *pub;
     mbedtls_ecp_keypair *key;
     uint8_t *x = NULL, *y = NULL;
     size_t len = crypto_ecdh_prime_len(ecdh);
@@ -1835,22 +1834,21 @@ uint8_t *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y, size_t *pub
     if (inc_y)
         nb = 2;
 
-    pub = sys_zalloc(len * nb);
+    pub = wpabuf_alloc(len * nb);
     if (!pub)
         return NULL;
 
-    x = pub;
+    x = wpabuf_put(pub, len);
     if (inc_y)
-        y = pub + len;
+        y = wpabuf_put(pub, len);
 
     key = mbedtls_pk_ec(ecdh->key->pk);
 
     if (crypto_ec_point_to_bin((struct crypto_ec *)&key->grp,
                                 (struct crypto_ec_point *)&key->Q, x, y)) {
-        sys_mfree(pub);
+        wpabuf_free(pub);
         pub = NULL;
     }
-    *pub_len = len * nb;
 
     return pub;
 }
@@ -1862,17 +1860,16 @@ uint8_t *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y, size_t *pub
  * or not (compressed form)
  * @key: Binary data of the Peer's public key
  * @len: Length of the @key buffer
- * @srec_len: Length of the @key
  * Returns: Binary data with the EDCH secret or %NULL on failure
  */
-uint8_t * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
-                                const uint8_t *key, size_t len, size_t *srec_len)
+struct wpabuf *crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
+                                        const uint8_t *key, size_t len)
 {
     mbedtls_ecp_point peer_pub;
     mbedtls_ecp_keypair *own_key;
     size_t prime_len, secret_len, secret_used = 0;
     mbedtls_mpi z;
-    uint8_t *secret = NULL;
+    struct wpabuf *secret = NULL;
 
     own_key = mbedtls_pk_ec(ecdh->key->pk);
     prime_len = mbedtls_mpi_size(&own_key->grp.P);
@@ -1899,21 +1896,20 @@ uint8_t * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
         goto fail;
 
     secret_len = mbedtls_mpi_size(&z);
-    secret = sys_zalloc(prime_len);
+    secret = wpabuf_alloc(prime_len);
     if (!secret)
         goto fail;
 
     // pad to prime len
     if (secret_len < prime_len) {
-        // wpabuf_put(secret, prime_len - secret_len);
-        secret_used = prime_len - secret_len;
+        wpabuf_put(secret, prime_len - secret_len);
     }
 
-    if (mbedtls_mpi_write_binary(&z, (unsigned char *)(secret + secret_used), secret_len)) {
-        sys_mfree(secret);
+    if (mbedtls_mpi_write_binary(&z, wpabuf_put(secret, secret_len), secret_len)) {
+        wpabuf_free(secret);
         secret = NULL;
     }
-    *srec_len = prime_len;
+
 fail:
     mbedtls_ecp_point_free(&peer_pub);
     mbedtls_mpi_free(&z);

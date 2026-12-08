@@ -123,4 +123,7 @@ void wpas_ap_event_dfs_cac_nop_finished(struct wpa_supplicant *wpa_s,
 
 void ap_periodic(struct wpa_supplicant *wpa_s);
 
+void wpa_supplicant_ap_rx_wai(struct wpa_supplicant *wpa_s,
+			      const u8 *src_addr, const u8 *buf, size_t len,
+			      enum frame_encryption encrypted);
 #endif /* AP_H */

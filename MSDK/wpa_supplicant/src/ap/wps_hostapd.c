@@ -1,7 +1,7 @@
 /*
  * hostapd / WPS integration
  * Copyright (c) 2008-2016, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -21,6 +21,7 @@
 #include "wps/wps_defs.h"
 #include "wps/wps_dev_attr.h"
 #include "wps/wps_attr_parse.h"
+#include "crypto/dh_group5.h"
 #include "hostapd.h"
 #include "ap_config.h"
 #include "ap_drv_ops.h"
@@ -1078,6 +1079,7 @@ static void hostapd_free_wps(struct wps_context *wps)
 	wps_device_data_free(&wps->dev);
 	bin_clear_free(wps->network_key, wps->network_key_len);
 	hostapd_wps_nfc_clear(wps);
+	dh5_free(wps->dh_ctx);
 	wpabuf_free(wps->dh_pubkey);
 	wpabuf_free(wps->dh_privkey);
 	forced_memzero(wps->psk, sizeof(wps->psk));
@@ -1117,7 +1119,7 @@ int hostapd_init_wps(struct hostapd_data *hapd,
 			wpa_hexdump(MSG_DEBUG, "WPS: Clone UUID from another "
 				    "interface", wps->uuid, UUID_LEN);
 		} else {
-			uuid_gen_by_mac_addr(hapd->own_addr, wps->uuid); /* GD modify */
+			uuid_gen_mac_addr(hapd->own_addr, wps->uuid);
 			wpa_hexdump(MSG_DEBUG, "WPS: UUID based on MAC "
 				    "address", wps->uuid, UUID_LEN);
 		}

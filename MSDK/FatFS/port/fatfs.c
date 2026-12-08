@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -268,7 +268,7 @@ int delete_files(char* path, char* path_temp)
 {
     int res = FR_OK;
     DIR dir;
-    UINT i, j;
+    UINT i;
     static FILINFO fno;
 
     res = f_opendir(&dir, path);

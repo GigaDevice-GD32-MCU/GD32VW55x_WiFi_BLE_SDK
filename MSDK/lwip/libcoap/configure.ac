@@ -1,8 +1,8 @@
 # configure.ac for the libcoap package
 #
-# Copyright (C) 2010-2024 Olaf Bergmann <bergmann@tzi.org>
+# Copyright (C) 2010-2025 Olaf Bergmann <bergmann@tzi.org>
 # Copyright (C) 2015-2018 Carsten Schoenert <c.schoenert@t-online.de>
-# Copyright (C) 2018-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+# Copyright (C) 2018-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
@@ -19,14 +19,14 @@ m4_define([libcoap_micro_version], [5])
 
 # define an appending release state if needed, for example for pre-releases
 # like 'alpha' or 'rc1', for a full release keep the value empty!
-m4_define([libcoap_release_state], [])
+m4_define([libcoap_release_state], [b])
 
 # Define the previous full libcoap software release version here.
 # Used if libcoap_release_state is not empty for LIBCOAP_VERSION and LIBCOAP_PACKAGE_BASE.
 # Set to libcoap software version when libcoap_release_state is reset to empty.
 m4_define([libcoap_pre_major_version], [4])
 m4_define([libcoap_pre_minor_version], [3])
-m4_define([libcoap_pre_micro_version], [4])
+m4_define([libcoap_pre_micro_version], [5])
 
 # concatenate the full libcoap version string
 m4_define([libcoap_version], [m4_format([%s.%s.%s%s], libcoap_major_version, libcoap_minor_version, libcoap_micro_version, libcoap_release_state)])
@@ -152,7 +152,7 @@ LT_INIT([shared static])
 #
 
 LT_LIBCOAP_CURRENT=5
-LT_LIBCOAP_REVISION=0
+LT_LIBCOAP_REVISION=2
 LT_LIBCOAP_AGE=2
 LIBCOAP_SO_VERSION=$LT_LIBCOAP_CURRENT.$LT_LIBCOAP_REVISION.$LT_LIBCOAP_AGE
 
@@ -944,6 +944,20 @@ if test "x$build_gcov" = "xyes"; then
 fi
 
 # configure options
+# __sanitize__
+AC_ARG_ENABLE([sanitize],
+              [AS_HELP_STRING([--enable-sanitize],
+                              [Enable building with sanitize=address,undefined coverage support [default=no]])],
+              [build_sanitize="$enableval"],
+              [build_sanitize="no"])
+
+if test "x$build_sanitize" = "xyes"; then
+   AX_CHECK_COMPILE_FLAG([-fsanitize=address,undefined], [CFLAGS="$CFLAGS -fsanitize=address,undefined"])
+   AX_CHECK_COMPILE_FLAG([-fno-omit-frame-pointer], [CFLAGS="$CFLAGS -fno-omit-frame-pointer"])
+   AX_CHECK_COMPILE_FLAG([-fsanitize-address-use-after-scope], [CFLAGS="$CFLAGS -fsanitize-address-use-after-scope"])
+fi
+
+# configure options
 # __license-install__
 AC_ARG_ENABLE([license-install],
               [AS_HELP_STRING([--enable-license-install],
@@ -956,34 +970,34 @@ AM_CONDITIONAL(BUILD_LICENSE_INSTALL, [test "x$build_license_install" = "xyes"])
 # configure options
 # __ipv4__
 AC_ARG_ENABLE([ipv4],
-              [AS_HELP_STRING([--enable-ipv4-support],
+              [AS_HELP_STRING([--enable-ipv4],
                               [Enable building with support for IPv4 packets [default=yes]])],
-              [build_ipv4_support="$enableval"],
-              [build_ipv4_support="yes"])
+              [build_ipv4="$enableval"],
+              [build_ipv4="yes"])
 
-AS_IF([test "x$build_ipv4_support" = "xyes"],
+AS_IF([test "x$build_ipv4" = "xyes"],
       [AC_DEFINE(COAP_IPV4_SUPPORT, [1], [Define to build support for IPv4 packets.])])
 
 # configure options
 # __ipv6__
 AC_ARG_ENABLE([ipv6],
-              [AS_HELP_STRING([--enable-ipv6-support],
+              [AS_HELP_STRING([--enable-ipv6],
                               [Enable building with support for IPv6 packets [default=yes]])],
-              [build_ipv6_support="$enableval"],
-              [build_ipv6_support="yes"])
+              [build_ipv6="$enableval"],
+              [build_ipv6="yes"])
 
-AS_IF([test "x$build_ipv6_support" = "xyes"],
+AS_IF([test "x$build_ipv6" = "xyes"],
       [AC_DEFINE(COAP_IPV6_SUPPORT, [1], [Define to build support for IPv6 packets.])])
 
 # configure options
 # __af_unix__
 AC_ARG_ENABLE([af_unix],
-              [AS_HELP_STRING([--enable-af-unix-support],
+              [AS_HELP_STRING([--enable-af-unix],
                               [Enable building with support for Unix socket packets [default=yes]])],
-              [build_af_unix_support="$enableval"],
-              [build_af_unix_support="yes"])
+              [build_af_unix="$enableval"],
+              [build_af_unix="yes"])
 
-AS_IF([test "x$build_af_unix_support" = "xyes"],
+AS_IF([test "x$build_af_unix" = "xyes"],
       [AC_DEFINE(COAP_AF_UNIX_SUPPORT, [1], [Define to build support for Unix socket packets.])])
 
 # configure options
@@ -1030,7 +1044,7 @@ AS_IF([test "x$build_async" = "xyes"],
 
 # configure options
 # __observe_persist__
-AC_ARG_ENABLE([async],
+AC_ARG_ENABLE([observe-persist],
               [AS_HELP_STRING([--enable-observe-persist],
                               [Enable building with support for persisting observes over a server restart [default=yes]])],
               [build_observe_persist="$enableval"],
@@ -1181,11 +1195,16 @@ if test "x$enable_server_mode" != "xyes" -a "x$enable_client_mode" != "xyes" ; t
     AC_MSG_ERROR([==> One or both of '--enable-server-mode' and '--enable-client-mode' need to be set!])
 fi
 
+if test "x$enable_server_mode" = "xyes" -a "x$enable_client_mode" = "xyes" ; then
+    enable_proxy_code_test="yes"
+else
+    enable_proxy_code_test="no"
+fi
 AC_ARG_ENABLE([proxy-code],
         [AS_HELP_STRING([--enable-proxy-code],
                         [Enable CoAP proxy supporting code [default=yes]])],
         [enable_proxy_code="$enableval"],
-        [enable_proxy_code="yes"])
+        [enable_proxy_code="$enable_proxy_code_test"])
 
 if test "x$enable_proxy_code" = "xyes"; then
     if test "x$enable_server_mode" != "xyes" -o "x$enable_client_mode" != "xyes" ; then
@@ -1381,6 +1400,7 @@ if test "x$LIBCOAP_BUILD" = "x"; then
     LIBCOAP_BUILD=$PACKAGE_VERSION
 fi
 
+cat config.log | grep -E "WARNING:" | cut -d\  -f2-
 AC_MSG_RESULT([
 libcoap Configuration Summary:
       libcoap package version        : "$PACKAGE_VERSION"
@@ -1400,7 +1420,7 @@ if test "x$enable_client_mode" = "xyes"; then
 else
     AC_MSG_RESULT([      build with client support      : "no"])
 fi
-if test "x$enable_client_mode" = "xyes"; then
+if test "x$enable_proxy_code" = "xyes"; then
     AC_MSG_RESULT([      build with proxy support       : "yes"])
 else
     AC_MSG_RESULT([      build with proxy support       : "no"])
@@ -1471,13 +1491,13 @@ if test "x$build_add_default_names" = "xyes"; then
 else
     AC_MSG_RESULT([      add default names              : "no"])
 fi
-if test "x$build_observe_persist" = "xyes"; then
-    AC_MSG_RESULT([      build Observe Persist          : "yes"])
-else
-    AC_MSG_RESULT([      build Observe Persist          : "no"])
-fi
 if test "x$have_epoll" = "xyes"; then
     AC_MSG_RESULT([      build using epoll              : "$with_epoll"])
+fi
+if test "x$build_observe_persist" = "xyes"; then
+    AC_MSG_RESULT([      enable Observe Persist support : "yes"])
+else
+    AC_MSG_RESULT([      enable Observe Persist support : "no"])
 fi
 AC_MSG_RESULT([      enable small stack size        : "$enable_small_stack"])
 if test "x$build_async" != "xno"; then
@@ -1549,6 +1569,11 @@ if test "x$enable_static" = "xyes"; then
     AC_MSG_RESULT([      build static library           : "yes"])
 else
     AC_MSG_RESULT([      build static library           : "no"])
+fi
+if test "x$enable_sanitize" = "xyes"; then
+    AC_MSG_RESULT([      build with sanitize            : "yes"])
+else
+    AC_MSG_RESULT([      build with sanitize            : "no"])
 fi
 
 mkdir -p include/coap$LIBCOAP_API_VERSION

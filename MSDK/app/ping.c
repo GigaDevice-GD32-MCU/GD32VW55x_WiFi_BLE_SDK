@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -439,7 +439,7 @@ static void ping_task_func(void *param)
 
 static int ping_parse_arguments(struct ping_info_t *ping_info, int argc, char **argv)
 {
-    uint32_t arg_cnt = 1, ip_len = 0;
+    uint32_t arg_cnt = 1;
     uint32_t ping_size;
     uint32_t ping_time;
     char *domain;
@@ -447,6 +447,7 @@ static int ping_parse_arguments(struct ping_info_t *ping_info, int argc, char **
     void *ptr;
 #if LWIP_IPV6
     char ip_addr[64];
+    uint32_t ip_len = 0;
 #else
     char ip_addr[32];
 #endif /* CONFIG_IPV6_SUPPORT */

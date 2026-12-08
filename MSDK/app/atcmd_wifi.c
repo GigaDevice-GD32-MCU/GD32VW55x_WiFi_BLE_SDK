@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -412,7 +412,7 @@ void at_cw_ap_cur_start(int argc, char **argv)
         }
 
         chl = (uint32_t)strtoul((const char *)argv[3], &endptr, 10);
-        if ((*endptr != '\0') || (chl > 13) || (chl < 1)) {
+        if ((*endptr != '\0') || (chl > 13)) {
             goto Error;
         }
 
@@ -437,7 +437,7 @@ Error:
     AT_RSP_ERR();
     return;
 Usage:
-    AT_RSP("+CWSAP_CUR=<ssid>,<pwd>,<chl:1-13>,<hidden:0-1>\r\n");
+    AT_RSP("+CWSAP_CUR=<ssid>,<pwd>,<chl:0-13, 0 for auto>,<hidden:0-1>\r\n");
     AT_RSP_OK();
     return;
 }

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -53,6 +53,7 @@ OF SUCH DAMAGE.
 #endif
 #include "ble_app_config.h"
 #include "app_cmd.h"
+#include "watchdog.h"
 #ifdef CONFIG_AZURE_IOT_SUPPORT
 #include "azure_entry.h"
 #endif
@@ -66,6 +67,10 @@ OF SUCH DAMAGE.
 */
 static void application_init(void)
 {
+#ifdef CONFIG_WDT_SUPPORT
+    wdt_init();
+#endif
+
 #if defined CONFIG_BASECMD || defined CONFIG_RF_TEST_SUPPORT || defined CONFIG_BLE_DTM_SUPPORT
     if (cmd_shell_init()) {
         dbg_print(ERR, "cmd shell init failed\r\n");
@@ -137,9 +142,9 @@ int main(void)
     sys_os_init();
     platform_init();
 
-    dbg_print(NOTICE, "SDK Version: %s\n", WIFI_GIT_REVISION);
-    dbg_print(NOTICE, "Build date: %s\n", SDK_BUILD_DATE);
-    dbg_print(NOTICE, "Image Version: %s%x.%x.%x.%03x\n",
+    dbg_print(NOTICE, "SDK Version: %s\r\n", WIFI_GIT_REVISION);
+    dbg_print(NOTICE, "Build date: %s\r\n", SDK_BUILD_DATE);
+    dbg_print(NOTICE, "Image Version: %s%x.%x.%x.%03x\r\n",
             RE_CUSTOMER_NAME,
             (RE_IMG_VERSION >> 28),
             (RE_IMG_VERSION >> 20) & 0xFF,

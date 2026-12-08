@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -88,10 +88,6 @@ OF SUCH DAMAGE.
 #include "cmd_inner.c"
 #endif
 
-#ifdef CONFIG_IPERF3_TEST
-#include "iperf3_main.c"
-#endif
-
 #ifdef CFG_8021x_EAP_TLS
 #include "802_1x_EAP_TLS_certs.c"
 #endif
@@ -102,6 +98,14 @@ OF SUCH DAMAGE.
 
 #ifdef CONFIG_WIFI_MESH_SMART
 #include "wifi_mesh_smart.h"
+#endif
+
+#ifdef CONFIG_TINY_WEDSOCKET_SERVER
+#include "ws_server.h"
+#endif
+
+#ifdef CFG_NAN_USD
+#include "wifi_nan_usd.h"
 #endif
 
 // CLI task message queue size
@@ -357,7 +361,7 @@ static void cmd_help(int argc, char **argv)
     uint8_t i;
 
     for (i = 0; cmd_table[i].function != NULL; i++) {
-        app_print("%s\n", cmd_table[i].command);
+        app_print("%s\r\n", cmd_table[i].command);
     }
 
     return;
@@ -408,7 +412,7 @@ static void cmd_free(int argc, char **argv)
     used = total - free;
     max_used = total - max_used;
 
-    app_print("RTOS HEAP: free=%d used=%d max_used=%d/%d\n",
+    app_print("RTOS HEAP: free=%d used=%d max_used=%d/%d\r\n",
                 free, used, max_used, total);
 
     dump_mem_block_list();
@@ -1207,7 +1211,7 @@ static void cmd_wifi_ap(int argc, char **argv)
         || (passwd_len > WPA_MAX_PSK_LEN))
         goto usage;
 
-    if (channel > 13 || channel < 1)
+    if (channel > 13)
         goto usage;
 
     if (akm_str) {
@@ -1243,13 +1247,14 @@ usage:
     app_print("Usage: wifi_ap <ssid> <password> <channel> [-a <akm>[,<akm 2>]] [-hide <hide_ap>]\r\n");
     app_print("<ssid>: The length should be between 1 and 32.\r\n");
     app_print("<password>: The length should be between 8 and 63, but can be \"NULL\" indicates open ap.\r\n");
-    app_print("<channel>: 1~13.\r\n");
+    app_print("<channel>: 1~13, or 0 to select the channel automatically.\r\n");
     app_print("[-a <akm>[,<akm 2>]]: only support following 5 AKM units: open; wpa2; wpa3; wpa2,wpa3 or wpa3,wpa2.\r\n");
     app_print("[-hide <hide_ap>]: 0 or 1, default 0.\r\n");
     app_print("For example:\r\n");
     app_print("    wifi_ap test_ap 12345678 1 -a wpa3 -hide 0, means a wpa3 ap in channel 1 and can broadcast ssid.\r\n");
     app_print("    wifi_ap test_ap NULL 5, means an open ap in channel 5.\r\n");
     app_print("    wifi_ap test_ap 12345678 11, means a wpa2 ap in channel 11, default wpa2.\r\n");
+    app_print("    wifi_ap test_ap 12345678 0, means a wpa2 ap in the least congested channel.\r\n");
 }
 
 extern uint32_t dhcpd_find_ipaddr_by_macaddr(uint8_t *mac_addr);
@@ -1542,6 +1547,113 @@ Usage:
 }
 #endif /* CFG_WPS */
 
+#ifdef CFG_NAN_USD
+static void cmd_nan_pub(int argc, char **argv)
+{
+    int freq = WIFI_NAN_USD_DEF_FREQ, ttl = WIFI_NAN_USD_DEF_TTL;
+
+    if (argc < 2 || argc > 5) {
+        app_print("Usage: nan_pub <service_name> [freq] [ttl] [ssi_hex]\r\n");
+        app_print("\tfreq: MHz, default %d; ttl: seconds, default %d\r\n",
+                  WIFI_NAN_USD_DEF_FREQ, WIFI_NAN_USD_DEF_TTL);
+        return;
+    }
+    if (argc >= 3)
+        freq = atoi(argv[2]);
+    if (argc >= 4)
+        ttl = atoi(argv[3]);
+    wifi_nan_usd_publish(argv[1], freq, ttl, argc == 5 ? argv[4] : NULL);
+}
+
+static void cmd_nan_sub(int argc, char **argv)
+{
+    int freq = WIFI_NAN_USD_DEF_FREQ, ttl = WIFI_NAN_USD_DEF_TTL;
+
+    if (argc < 2 || argc > 4) {
+        app_print("Usage: nan_sub <service_name> [freq] [ttl]\r\n");
+        app_print("\tactive subscribe, freq: MHz, default %d; ttl: seconds, default %d\r\n",
+                  WIFI_NAN_USD_DEF_FREQ, WIFI_NAN_USD_DEF_TTL);
+        return;
+    }
+    if (argc >= 3)
+        freq = atoi(argv[2]);
+    if (argc >= 4)
+        ttl = atoi(argv[3]);
+    wifi_nan_usd_subscribe(argv[1], freq, ttl);
+}
+
+static void cmd_nan_tx(int argc, char **argv)
+{
+    if (argc != 5) {
+        app_print("Usage: nan_tx <handle> <peer_instance_id> <peer_mac> <ssi_hex>\r\n");
+        app_print("\thandle: local publish_id/subscribe_id\r\n");
+        app_print("\tpeer_mac: xx:xx:xx:xx:xx:xx\r\n");
+        return;
+    }
+    if (wifi_nan_usd_transmit(atoi(argv[1]), atoi(argv[2]), argv[3], argv[4]) == 0)
+        app_print("NAN: transmit OK\r\n");
+}
+
+static void cmd_nan_cancel(int argc, char **argv)
+{
+    int ret;
+
+    if (argc != 3)
+        goto usage;
+    if (!strcmp(argv[1], "pub"))
+        ret = wifi_nan_usd_cancel_publish(atoi(argv[2]));
+    else if (!strcmp(argv[1], "sub"))
+        ret = wifi_nan_usd_cancel_subscribe(atoi(argv[2]));
+    else
+        goto usage;
+    if (ret == 0)
+        app_print("NAN: cancel OK\r\n");
+    return;
+usage:
+    app_print("Usage: nan_cancel <pub|sub> <id>\r\n");
+}
+
+static void cmd_nan_flush(int argc, char **argv)
+{
+    if (wifi_nan_usd_flush() == 0)
+        app_print("NAN: flush OK\r\n");
+}
+
+static void cmd_nan_prov_wait(int argc, char **argv)
+{
+    int freq = WIFI_NAN_USD_DEF_FREQ, ttl = WIFI_NAN_USD_DEF_TTL;
+
+    if (argc > 3) {
+        app_print("Usage: nan_prov_wait [freq] [ttl]\r\n");
+        app_print("\tenrollee: publish \"%s\" and wait for credentials\r\n",
+                  WIFI_NAN_USD_PROV_SERVICE);
+        return;
+    }
+    if (argc >= 2)
+        freq = atoi(argv[1]);
+    if (argc >= 3)
+        ttl = atoi(argv[2]);
+    wifi_nan_usd_prov_enrollee_start(freq, ttl);
+}
+
+static void cmd_nan_prov_send(int argc, char **argv)
+{
+    int freq = WIFI_NAN_USD_DEF_FREQ;
+
+    if (argc < 2 || argc > 4) {
+        app_print("Usage: nan_prov_send <ssid> [password] [freq]\r\n");
+        app_print("\tconfigurator: subscribe \"%s\" and send AP credentials to the enrollee\r\n",
+                  WIFI_NAN_USD_PROV_SERVICE);
+        app_print("\tpassword \"NULL\" means open ap, e.g. nan_prov_send OPEN_AP NULL 2412\r\n");
+        return;
+    }
+    if (argc == 4)
+        freq = atoi(argv[3]);
+    wifi_nan_usd_prov_configurator_start(argv[1],
+            (argc >= 3 && strcmp(argv[2], "NULL")) ? argv[2] : NULL, freq);
+}
+#endif /* CFG_NAN_USD */
+
 #ifdef CONFIG_OTA_DEMO_SUPPORT
 static void cmd_ota_demo(int argc, char **argv)
 {
@@ -1586,7 +1698,7 @@ static void cmd_ota_demo(int argc, char **argv)
         return;
     }
 
-    if (ota_demo_cfg_init(srv_addr, image_url))
+    if (ota_demo_cfg_init(srv_addr, image_url, 0))
         goto usage;
 
     ota_demo_start();
@@ -1666,7 +1778,7 @@ static void cmd_nvds_handle(int argc, char **argv)
     uint16_t key_len;
     uint16_t value_len;
     uint32_t length;
-    uint8_t *buffer;
+    uint8_t *buffer = NULL;
 
     if (argc < 2)
         goto usage;
@@ -1804,11 +1916,17 @@ static void cmd_nvds_handle(int argc, char **argv)
                         goto usage;
                     }
                     buffer = sys_malloc(length  + 1);
+                    if (buffer == NULL) {
+                        app_print("NVDS flash dump malloc failed.\r\n");
+                        goto usage;
+                    }
                     ret = nvds_data_get(NULL, ns, key, buffer, &length);
                     if (ret) {
                         app_print("NVDS flash get key value failed, error code:%d\r\n", ret);
+                        sys_mfree(buffer);
                         goto usage;
                     } else {
+                        buffer[length] = '\0';
                         app_print("NVDS flash get key: %s, value(str):%s, value(hex):", key, (char*)buffer);
                         for(int i = 0; i < length; i++) {
                             app_print("%02x ", buffer[i]);
@@ -1874,6 +1992,154 @@ static void cmd_qspi_flash_chip_erase(int argc, char **argv)
     app_print("cmd_qspi_flash_chip_erase done! \r\n");
 }
 #endif
+
+#ifdef CONFIG_TINY_WEDSOCKET_SERVER
+/*
+ * ws_server <start [port]> | <stop> | <send <idx> <text>> | <broadcast <text>> | <close <idx>> | <status>
+ *
+ * Test steps
+ * ----------
+ * Step 1  Make sure Wi-Fi is connected. Run wifi_status to confirm that an IP address is obtained.
+ * Step 2  Start the server (default port: 8080):
+ *           ws_server start
+ *         Or specify a port:
+ *           ws_server start 9000
+ * Step 3  Connect from a PC or phone with any WebSocket client, such as wscat or Postman:
+ *           wscat -c ws://<device-ip>:8080
+ *         After the handshake succeeds, the server prints "[WS_SRV DBG] ... Handshake complete".
+ *         The WS_SVR_EVENT_CLIENT_CONNECTED callback is triggered and prints "ws_server: client[0] connected".
+ * Step 4  Send any text from the client. The device callback prints the received content and echoes it back:
+ *           wscat sends:     "hello"
+ *           Device UART log: ws_server RX[0]: hello
+ *           wscat receives:  hello
+ * Step 5  Send data from the device to a specified client:
+ *           ws_server send 0 hello_from_device
+ * Step 6  Broadcast to all clients:
+ *           ws_server broadcast hello_all
+ * Step 7  Check the current connection status:
+ *           ws_server status
+ * Step 8  Gracefully close the specified client:
+ *           ws_server close 0
+ * Step 9  Stop the server:
+ *           ws_server stop
+ */
+
+static struct ws_server *g_ws_server = NULL;
+
+static void ws_server_test_cb(struct ws_server *srv,
+                               ws_server_event_t event,
+                               uint8_t client_idx,
+                               uint8_t *data, size_t len)
+{
+    switch (event) {
+    case WS_SVR_EVENT_CLIENT_CONNECTED:
+        app_print("ws_server: client[%u] connected\r\n", client_idx);
+        break;
+    case WS_SVR_EVENT_CLIENT_DISCONNECTED:
+        app_print("ws_server: client[%u] disconnected\r\n", client_idx);
+        break;
+    case WS_SVR_EVENT_RX_TXT_DATA:
+        app_print("ws_server rx[%u]: len:%d:%s\r\n", client_idx, (int)len, data);
+        /* Echo back */
+        ws_server_write_txt(srv, client_idx, data, (int)len);
+        break;
+    case WS_SVR_EVENT_RX_BIN_DATA:
+        app_print("ws_server rx_bin[%u]: %u bytes\r\n", client_idx, (unsigned)len);
+        break;
+    default:
+        break;
+    }
+}
+
+static void cmd_ws_server(int argc, char **argv)
+{
+    if (argc < 2)
+        goto usage;
+
+    if (strcmp(argv[1], "start") == 0) {
+        if (g_ws_server != NULL) {
+            app_print("ws_server: already running\r\n");
+            return;
+        }
+        uint16_t port = (argc >= 3) ? (uint16_t)atoi(argv[2]) : 8080;
+        g_ws_server = ws_server_create(port, WS_SERVER_MAX_CLIENTS,
+                                       WS_SERVER_DEFAULT_RX_BUF_SIZE,
+                                       WS_SERVER_DEFAULT_TX_BUF_SIZE,
+                                       ws_server_test_cb);
+        if (g_ws_server == NULL) {
+            app_print("ws_server: create failed\r\n");
+            return;
+        }
+        if (ws_server_start(g_ws_server) != 0) {
+            app_print("ws_server: start failed\r\n");
+            ws_server_stop(g_ws_server);
+            g_ws_server = NULL;
+            return;
+        }
+        app_print("ws_server: started on port %u\r\n", port);
+
+    } else if (strcmp(argv[1], "stop") == 0) {
+        if (g_ws_server == NULL) {
+            app_print("ws_server: not running\r\n");
+            return;
+        }
+        app_print("ws_server: stopping...\r\n");
+        /* Blocks until the accept task and all client tasks have exited,
+           then frees the handle */
+        ws_server_stop(g_ws_server);
+        g_ws_server = NULL;
+        app_print("ws_server: stopped\r\n");
+
+    } else if (strcmp(argv[1], "send") == 0) {
+        if (argc < 4) goto usage;
+        if (g_ws_server == NULL) { app_print("ws_server: not running\r\n"); return; }
+        uint8_t idx = (uint8_t)atoi(argv[2]);
+        int ret = ws_server_write_txt(g_ws_server, idx,
+                                      (uint8_t *)argv[3], strlen(argv[3]));
+        app_print("ws_server: send to client[%u] ret=%d\r\n", idx, ret);
+
+    } else if (strcmp(argv[1], "broadcast") == 0) {
+        if (argc < 3) goto usage;
+        if (g_ws_server == NULL) { app_print("ws_server: not running\r\n"); return; }
+        int cnt = ws_server_broadcast_txt(g_ws_server,
+                                          (uint8_t *)argv[2], strlen(argv[2]));
+        app_print("ws_server: broadcast to %d client(s)\r\n", cnt);
+
+    } else if (strcmp(argv[1], "close") == 0) {
+        if (argc < 3) goto usage;
+        if (g_ws_server == NULL) { app_print("ws_server: not running\r\n"); return; }
+        uint8_t idx = (uint8_t)atoi(argv[2]);
+        ws_server_close_client(g_ws_server, idx);
+        app_print("ws_server: closing client[%u]\r\n", idx);
+
+    } else if (strcmp(argv[1], "status") == 0) {
+        if (g_ws_server == NULL) {
+            app_print("ws_server: not running\r\n");
+            return;
+        }
+        app_print("ws_server: port=%u max_clients=%u\r\n",
+                  g_ws_server->conf.port, g_ws_server->conf.max_clients);
+        for (int i = 0; i < g_ws_server->conf.max_clients; i++) {
+            struct ws_session *ws = g_ws_server->clients[i];
+            if (ws != NULL)
+                app_print("  client[%d]: fd=%d state=%d\r\n",
+                          i, ws->fd, (int)ws->state);
+            else
+                app_print("  client[%d]: free\r\n", i);
+        }
+    } else {
+        goto usage;
+    }
+    return;
+usage:
+    app_print("Usage: ws_server start [port]\r\n");
+    app_print("       ws_server stop\r\n");
+    app_print("       ws_server send <client_idx> <text>\r\n");
+    app_print("       ws_server broadcast <text>\r\n");
+    app_print("       ws_server close <client_idx>\r\n");
+    app_print("       ws_server status\r\n");
+}
+#endif /* CONFIG_TINY_WEDSOCKET_SERVER */
 
 static void cmd_image_switch(int argc, char **argv)
 {
@@ -1977,6 +2243,15 @@ static const struct cmd_entry cmd_table[] =
 #ifdef CFG_WPS
     {"wifi_wps", cmd_wifi_wps},
 #endif /* CFG_WPS */
+#ifdef CFG_NAN_USD
+    {"nan_pub", cmd_nan_pub},
+    {"nan_sub", cmd_nan_sub},
+    {"nan_tx", cmd_nan_tx},
+    {"nan_cancel", cmd_nan_cancel},
+    {"nan_flush", cmd_nan_flush},
+    {"nan_prov_wait", cmd_nan_prov_wait},
+    {"nan_prov_send", cmd_nan_prov_send},
+#endif /* CFG_NAN_USD */
 #ifdef CONFIG_MQTT
     {"mqtt", cmd_mqtt},
 #endif /*CONFIG_MQTT*/
@@ -1996,6 +2271,10 @@ static const struct cmd_entry cmd_table[] =
 #endif /* NVDS_FLASH_SUPPORT */
     {"image_switch", cmd_image_switch},
 #endif /* CONFIG_BASECMD */
+
+#ifdef CONFIG_TINY_WEDSOCKET_SERVER
+    {"ws_server", cmd_ws_server},
+#endif
 
     {"", NULL}
 };

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -50,24 +50,20 @@ OF SUCH DAMAGE.
 /*============================ LOCAL VARIABLES ===============================*/
 /*============================ PROTOTYPES ====================================*/
 int32_t hal_rf_tx_dck(uint32_t mode);
-void hal_rf_rx_dck(void);
+void hal_rf_rx_dck(bool wifi_support);
 int32_t hal_rf_lnak(void);
 int32_t hal_rf_rck(void);
 
-#ifdef CFG_BLE_SUPPORT
 void ble_rf_tx_iqk(uint32_t param1, uint32_t param2, int32_t iq_pass, int32_t lo_pass);
 void ble_rf_rx_iqk(uint32_t param1, uint32_t param2, int32_t iq_pass);
 uint32_t ble_rx_psd(uint32_t points, uint32_t option, uint32_t result_mem_addr);
 void ble_loopback(uint8_t enable);
 void ble_calibration_all(void);
-#endif
 
-#ifdef CFG_WLAN_SUPPORT
 void wifi_rf_tx_iqk(uint32_t param1, uint32_t param2, int32_t iq_pass, int32_t lo_pass);
 void wifi_rf_rx_iqk(uint32_t param1, uint32_t param2, int32_t iq_pass);
 uint32_t wifi_rx_psd(uint32_t points, uint32_t option, uint32_t result_mem_addr);
 void wifi_calibration_all(void);
-#endif
 
 bool is_rfk_once(void);
 void rfk_enter(uint32_t is_wifi);

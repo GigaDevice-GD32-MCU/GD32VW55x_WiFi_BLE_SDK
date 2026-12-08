@@ -1,7 +1,7 @@
 /*
  * Copyright (C) 2012,2014 Olaf Bergmann <bergmann@tzi.org>
  *               2014      chrysn <chrysn@fsfe.org>
- *               2022-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ *               2022-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -209,7 +209,7 @@ coap_recvc(void *arg, struct udp_pcb *upcb, struct pbuf *p,
 #if NO_SYS == 0
   sys_sem_signal(&coap_io_timeout_sem);
 #endif /* NO_SYS == 0 */
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return;
 
 error:
@@ -219,7 +219,7 @@ error:
    */
   if (session)
     coap_send_rst_lkd(session, pdu);
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return;
 }
 #endif /* ! COAP_CLIENT_SUPPORT */
@@ -299,7 +299,7 @@ coap_udp_recvs(void *arg, struct udp_pcb *upcb, struct pbuf *p,
     coap_dispatch(ep->context, session, pdu);
   }
 
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   coap_free_packet(packet);
   coap_lock_unlock(ep->context);
 #if NO_SYS == 0
@@ -317,7 +317,7 @@ error:
    */
   if (session && pdu)
     coap_send_rst_lkd(session, pdu);
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   coap_free_packet(packet);
   coap_lock_unlock(ep->context);
   return;

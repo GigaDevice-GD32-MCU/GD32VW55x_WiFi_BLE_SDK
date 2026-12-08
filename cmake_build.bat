@@ -11,9 +11,9 @@ set "LOCAL_TOOLCHAIN_BIN=%SCRIPT_DIR%\tools\gd32vw55x_toolchain_windows\bin"
 set "LOCAL_OPENOCD_BIN=%SCRIPT_DIR%\tools\xpack-openocd-0.11.0-3_windows\bin"
 
 REM set custom OpenOCD path
-::set OPENOCD_PATH=path/to/openocd/bin
+::set "OPENOCD_PATH=path/to/openocd/bin"
 REM set custom Toolchain path
-::set TOOLCHAIN_PATH=path/to/toolchain/bin
+::set "TOOLCHAIN_PATH=path/to/toolchain/bin"
 
 
 IF NOT "%1"=="" (
@@ -144,7 +144,7 @@ if "%USER_CMD%"=="clean" (
     popd
 ) else (
     :: Configure
-    cmake -S "%SCRIPT_DIR%" -B "%BUILD_DIR%" -G "%CMAKE_GENERATOR%" "-DCMAKE_MAKE_PROGRAM:FILEPATH=%MAKE_EXE%" -DAPP=%APP% -DCONFIG_BLE_FEATURE=MAX -DCONFIG_MBEDTLS_VERSION=3.6.2 --toolchain "%TOOLCHAIN_FILE%"
+    cmake -S "%SCRIPT_DIR%" -B "%BUILD_DIR%" -G "%CMAKE_GENERATOR%" "-DCMAKE_MAKE_PROGRAM:FILEPATH=%MAKE_EXE%" -DAPP=%APP% -DCONFIG_BLE_FEATURE=MAX -DCONFIG_MBEDTLS_VERSION=3.x --toolchain "%TOOLCHAIN_FILE%"
 
     :: Make
     if defined MAKEFLAGS (

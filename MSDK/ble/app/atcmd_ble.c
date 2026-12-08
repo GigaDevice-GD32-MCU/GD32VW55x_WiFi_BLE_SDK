@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -31,6 +31,34 @@ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWIS
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
 OF SUCH DAMAGE.
 */
+
+#include "ble_config.h"
+#include "ble_app_config.h"
+
+#include "ble_init.h"
+#include "ble_gatts.h"
+#include "ble_gattc.h"
+#include "ble_datatrans_srv.h"
+#include "ble_datatrans_cli.h"
+#include "app_dev_mgr.h"
+#include "ble_adv.h"
+#include "ble_scan.h"
+#include "ble_error.h"
+#include "app_adv_mgr.h"
+#include "app_conn_mgr.h"
+#include "app_adapter_mgr.h"
+#include "app_per_sync_mgr.h"
+#include "app_scan_mgr.h"
+#include "ble_scan.h"
+#include "ble_adapter.h"
+#include "ble_gattc_co.h"
+#include "app_sec_mgr.h"
+#include "ble_export.h"
+#ifdef CFG_WLAN_SUPPORT
+#include "app_blue_courier_link.h"
+#endif
+#include "ble_utils.h"
+
 typedef struct
 {
     bool disconn_flag;
@@ -38,9 +66,15 @@ typedef struct
     bool passth_auto_enable_flag;
     uint8_t at_svc_id;
     bool passth_mode_on;
+    uint32_t msg_cfg;
 } at_ble_cb_t;
 
-#define ATBLE_PASSTH_MAX_SIZE            2048
+#define ATBLE_PASSTH_MAX_SIZE            1024
+
+#define ATBLE_NTF_PASSTH_MODE_ENTER      0x00000001
+#define ATBLE_NTF_PASSTH_MODE_EXIT       0x00000002
+#define ATBLE_PASSTH_AUTO_ON_ENCRYPT     0x00000004
+#define ATBLE_NTF_CONN_MSG_IN_PASSTH     0x00000008
 
 static at_ble_cb_t at_ble_cb;
 
@@ -50,11 +84,15 @@ static ble_status_t at_ble_gattc_co_cb(ble_gattc_co_msg_info_t *p_info);
 static void at_ble_sec_authen_cmpl(uint8_t conn_idx, uint8_t result);
 static void at_ble_sec_input_key_req(uint8_t conn_idx);
 static void at_ble_sec_key_cfm_req(uint8_t conn_idx, uint32_t number);
+static void at_ble_sec_key_display(uint8_t conn_idx, uint32_t number);
+static void at_ble_sec_encrypted(uint8_t conn_idx);
 
 static const app_sec_callbacks at_ble_sec_cb = {
     .authen_cmpl = at_ble_sec_authen_cmpl,
     .input_key_req = at_ble_sec_input_key_req,
     .key_cfm_req = at_ble_sec_key_cfm_req,
+    .key_display = at_ble_sec_key_display,
+    .encrypted = at_ble_sec_encrypted,
 };
 
 
@@ -95,11 +133,13 @@ void at_ble_passth_rx_callback(uint8_t conn_idx, uint16_t data_len, uint8_t *p_d
 void at_ble_passth_mode_enable(int argc, char **argv)
 {
     uint32_t cur_cnt = 0;
-    uint8_t *tx_buf = sys_malloc(ATBLE_PASSTH_MAX_SIZE);
+    uint8_t *tx_buf;
     uint8_t conn_idx;
     char *endptr = NULL;
     bool reset = true;
     ble_device_t *p_dev = NULL;
+    uint16_t mtu = BLE_GATT_MTU_MIN;
+    uint16_t max_len;
 
     AT_RSP_START(128);
 
@@ -126,79 +166,28 @@ void at_ble_passth_mode_enable(int argc, char **argv)
         ble_gattc_co_cb_unreg(at_ble_gattc_co_cb);
     }
 #endif
-    if (!tx_buf)
+
+    tx_buf = sys_malloc(ATBLE_PASSTH_MAX_SIZE);
+    if (!tx_buf) {
         goto Error;
-
-#ifndef SUPER_UART_DMA_RX
-    while (1) {
-        if(reset) {
-            at_hw_dma_receive_config();   //have to reconfig hw here, or one byte left data will be transfered by dma
-#ifndef CONFIG_ATCMD_SPI
-            while(RESET == usart_flag_get(at_uart_conf.usart_periph, USART_FLAG_IDLE));
-            usart_flag_clear(at_uart_conf.usart_periph, USART_FLAG_IDLE);
-#endif
-            reset = false;
-            sys_memset(tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
-            at_hw_dma_receive_start((uint32_t)tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
-        }
-
-        sys_ms_sleep(1);
-
-        if (at_ble_cb.disconn_flag == true) {
-            at_ble_cb.disconn_flag = false;
-            break;
-        }
-#ifdef CONFIG_ATCMD_SPI
-        if (RESET == spi_flag_get( SPI_FLAG_RBNE))
-#else
-        if (RESET != usart_flag_get(at_uart_conf.usart_periph, USART_FLAG_IDLE))
-#endif
-        {
-#ifndef CONFIG_ATCMD_SPI
-            usart_flag_clear(at_uart_conf.usart_periph, USART_FLAG_IDLE);
-#endif
-            cur_cnt = at_dma_get_cur_received_num(ATBLE_PASSTH_MAX_SIZE);
-            if (cur_cnt == 0)
-                continue;
-
-            reset = true;
-            at_hw_dma_receive_stop();
-
-            if (at_ble_terminate_string_check(tx_buf))
-                break;
-
-            if (p_dev->role == BLE_SLAVE) {
-                if (ble_datatrans_srv_tx(0, tx_buf, cur_cnt) != BLE_ERR_NO_ERROR)
-                    AT_TRACE("data send fail\r\n");
-            }
-#if (BLE_APP_GATT_CLIENT_SUPPORT)
-            else if (p_dev->role == BLE_MASTER) {
-                if (ble_datatrans_cli_write_char(0, tx_buf, cur_cnt) != BLE_ERR_NO_ERROR)
-                    AT_TRACE("data send fail\r\n");
-            }
-#endif
-        }
     }
-    at_hw_dma_receive_stop();
-    at_hw_irq_receive_config();
-    sys_mfree(tx_buf);
 
-    if (p_dev->role == BLE_SLAVE) {
-        ble_datatrans_srv_rx_cb_unreg();
+    if (at_ble_cb.msg_cfg & ATBLE_NTF_PASSTH_MODE_ENTER) {
+        AT_RSP_DIRECT("+BLE_PT_MODE_ENTER\r\n", 20);
     }
-#if (BLE_APP_GATT_CLIENT_SUPPORT)
-    else if (p_dev->role == BLE_MASTER) {
-        ble_datatrans_cli_rx_cb_unreg();
-        ble_gattc_co_cb_reg(at_ble_gattc_co_cb);
-    }
-#endif
-#else
+
+    at_ble_cb.passth_mode_on = true;
+
     while (1) {
         if(reset) {
             reset = false;
             sys_memset(tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
         }
-        cur_cnt = at_hw_dma_receive_start((uint32_t)tx_buf, ATBLE_PASSTH_MAX_SIZE, 5);
+
+        ble_gatts_mtu_get(conn_idx, &mtu);
+        max_len = ble_min(mtu - 3, ATBLE_PASSTH_MAX_SIZE);
+
+        cur_cnt = at_hw_dma_receive_start((uint32_t)tx_buf, max_len, 10);
 
         if (at_ble_cb.disconn_flag == true) {
             at_ble_cb.disconn_flag = false;
@@ -207,15 +196,14 @@ void at_ble_passth_mode_enable(int argc, char **argv)
 
         if (cur_cnt == 0) {
             continue;
-        }
-        else {
+        } else {
             reset = true;
 
             if (at_ble_terminate_string_check(tx_buf))
                 break;
 
             if (ble_datatrans_srv_tx(conn_idx, tx_buf, cur_cnt) != BLE_ERR_NO_ERROR) {
-                AT_TRACE("data send fail\r\n");
+                dbg_print(ERR, "data send fail\r\n");
             }
         }
     }
@@ -223,7 +211,12 @@ void at_ble_passth_mode_enable(int argc, char **argv)
     at_hw_dma_receive_stop();
     sys_mfree(tx_buf);
     ble_datatrans_srv_rx_cb_unreg();
-#endif
+
+    if (at_ble_cb.msg_cfg & ATBLE_NTF_PASSTH_MODE_EXIT) {
+        AT_RSP_DIRECT("+BLE_PT_MODE_EXIT\r\n", 19);
+    }
+
+    at_ble_cb.passth_mode_on = false;
 
     return;
 
@@ -614,27 +607,41 @@ Usage:
 */
 void at_ble_conn_evt_handler(ble_conn_evt_t event, ble_conn_data_u *p_data)
 {
-    char cmd_passth_srv[] = {"AT+BLEPASSTH=0"};
-    char cmd_passth_cli[] = {"AT+BLEPASSTHCLI=0"};
     AT_RSP_START(128);
 
     if (event == BLE_CONN_EVT_STATE_CHG) {
         if (p_data->conn_state.state == BLE_CONN_STATE_DISCONNECTD) {
-            AT_RSP("+BLEDISCONN:%d,%d\r\n", p_data->conn_state.info.discon_info.conn_idx, p_data->conn_state.info.discon_info.reason);
-            AT_RSP_IMMEDIATE();
+            if ((at_ble_cb.passth_mode_on == false) ||
+                (at_ble_cb.msg_cfg & ATBLE_NTF_CONN_MSG_IN_PASSTH)) {
+                AT_RSP("+BLEDISCONN:%d,%d\r\n", p_data->conn_state.info.discon_info.conn_idx,
+                       p_data->conn_state.info.discon_info.reason);
+                AT_RSP_IMMEDIATE();
+            }
             at_ble_cb.disconn_flag = true;
         }
         else if (p_data->conn_state.state == BLE_CONN_STATE_CONNECTED) {
-            AT_RSP("+BLECONN:%d,%d,%02x:%02x:%02x:%02x:%02x:%02x\r\n", p_data->conn_state.info.conn_info.conn_idx, p_data->conn_state.info.conn_info.peer_addr.addr_type,
-                    p_data->conn_state.info.conn_info.peer_addr.addr[5], p_data->conn_state.info.conn_info.peer_addr.addr[4],
-                    p_data->conn_state.info.conn_info.peer_addr.addr[3], p_data->conn_state.info.conn_info.peer_addr.addr[2],
-                    p_data->conn_state.info.conn_info.peer_addr.addr[1], p_data->conn_state.info.conn_info.peer_addr.addr[0]);
-            AT_RSP_IMMEDIATE();
+            if ((at_ble_cb.passth_mode_on == false) ||
+                (at_ble_cb.msg_cfg & ATBLE_NTF_CONN_MSG_IN_PASSTH)) {
+                AT_RSP("+BLECONN:%d,%d,%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+                       p_data->conn_state.info.conn_info.conn_idx,
+                       p_data->conn_state.info.conn_info.peer_addr.addr_type,
+                       p_data->conn_state.info.conn_info.peer_addr.addr[5],
+                       p_data->conn_state.info.conn_info.peer_addr.addr[4],
+                       p_data->conn_state.info.conn_info.peer_addr.addr[3],
+                       p_data->conn_state.info.conn_info.peer_addr.addr[2],
+                       p_data->conn_state.info.conn_info.peer_addr.addr[1],
+                       p_data->conn_state.info.conn_info.peer_addr.addr[0]);
+                AT_RSP_IMMEDIATE();
+            }
             at_ble_cb.disconn_flag = false;
 #ifdef BLE_GATT_CLIENT_SUPPORT
             ble_gattc_mtu_update(0, ATBLE_PASSTH_MAX_SIZE);
 #endif
-            if (at_ble_cb.passth_auto_enable_flag) {
+            if (at_ble_cb.passth_auto_enable_flag &&
+                ((at_ble_cb.msg_cfg & ATBLE_PASSTH_AUTO_ON_ENCRYPT) == 0)) {
+                char cmd_passth_srv[] = {"AT+BLEPASSTH=0"};
+                char cmd_passth_cli[] = {"AT+BLEPASSTHCLI=0"};
+
                 if (p_data->conn_state.info.conn_info.role == 1) {
                     at_hw_fill_rx_buf(cmd_passth_srv, strlen(cmd_passth_srv) + 1);
                 } else if(p_data->conn_state.info.conn_info.role == 0) {
@@ -979,6 +986,8 @@ int atcmd_ble_init(void)
 #endif
     app_sec_pin_code_set(888888);
     app_sec_callbacks_set(at_ble_sec_cb);
+    at_ble_cb.msg_cfg = ATBLE_PASSTH_AUTO_ON_ENCRYPT | ATBLE_NTF_PASSTH_MODE_ENTER |
+                        ATBLE_NTF_PASSTH_MODE_EXIT | ATBLE_NTF_CONN_MSG_IN_PASSTH;
     return 0;
 }
 
@@ -1716,9 +1725,30 @@ void at_ble_conn(int argc, char **argv)
     ble_gap_addr_t peer_addr = {0};
     ble_status_t ret = BLE_ERR_NO_ERROR;
     char *p_str = NULL;
+    ble_device_t *p_device = NULL;
+    uint8_t i = 0;
+
     AT_RSP_START(128);
 
-    if (argc == 2) {
+    if (argc == 1) {
+        if (argv[0][strlen(argv[0]) - 1] == AT_QUESTION) {
+            for (i = 0; i < BLE_MAX_CONN_NUM; i++) {
+                p_device = dm_find_dev_by_conidx(i);
+                if (p_device) {
+                    if ((at_ble_cb.passth_mode_on == false) ||
+                        (at_ble_cb.msg_cfg & ATBLE_NTF_CONN_MSG_IN_PASSTH)) {
+                        AT_RSP("+BLECONN:%d,%d,%02x:%02x:%02x:%02x:%02x:%02x\r\n",
+                               p_device->conn_idx, p_device->cur_addr.addr_type,
+                               p_device->cur_addr.addr[5], p_device->cur_addr.addr[4],
+                               p_device->cur_addr.addr[3], p_device->cur_addr.addr[2],
+                               p_device->cur_addr.addr[1], p_device->cur_addr.addr[0]);
+                    }
+                }
+            }
+        } else {
+            goto Error;
+        }
+    } else if (argc == 2) {
         if (argv[1][0] == AT_QUESTION)
             goto Usage;
         else
@@ -2210,10 +2240,12 @@ Usage:
 void at_ble_passth_cli_mode_enable(int argc, char **argv)
 {
     uint32_t cur_cnt = 0;
-    uint8_t *tx_buf = sys_malloc(ATBLE_PASSTH_MAX_SIZE);
+    uint8_t *tx_buf;
     uint8_t conn_idx;
     char *endptr = NULL;
     bool reset = true;
+    uint16_t mtu = BLE_GATT_MTU_MIN;
+    uint16_t max_len;
 
     AT_RSP_START(128);
 
@@ -2235,60 +2267,25 @@ void at_ble_passth_cli_mode_enable(int argc, char **argv)
 
     ble_gattc_co_cb_unreg(at_ble_gattc_co_cb);
 
+    tx_buf = sys_malloc(ATBLE_PASSTH_MAX_SIZE);
     if (!tx_buf)
         goto Error;
 
-#ifndef SUPER_UART_DMA_RX
-    while (1) {
-        if(reset) {
-            at_hw_dma_receive_config();   //have to reconfig hw here, or one byte left data will be transfered by dma
-#ifndef CONFIG_ATCMD_SPI
-            while(RESET == usart_flag_get(at_uart_conf.usart_periph, USART_FLAG_IDLE));
-            usart_flag_clear(at_uart_conf.usart_periph, USART_FLAG_IDLE);
-#endif
-            reset = false;
-            sys_memset(tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
-            at_hw_dma_receive_start((uint32_t)tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
-        }
-
-        sys_ms_sleep(1);
-
-        if (at_ble_cb.disconn_flag == true) {
-            at_ble_cb.disconn_flag = false;
-            break;
-        }
-#ifdef CONFIG_ATCMD_SPI
-        if (RESET == spi_flag_get( SPI_FLAG_RBNE))
-#else
-        if (RESET != usart_flag_get(at_uart_conf.usart_periph, USART_FLAG_IDLE))
-#endif
-        {
-#ifndef CONFIG_ATCMD_SPI
-            usart_flag_clear(at_uart_conf.usart_periph, USART_FLAG_IDLE);
-#endif
-            cur_cnt = at_dma_get_cur_received_num(ATBLE_PASSTH_MAX_SIZE);
-            if (cur_cnt == 0)
-                continue;
-
-            reset = true;
-            at_hw_dma_receive_stop();
-
-            if (at_ble_terminate_string_check(tx_buf))
-                break;
-
-            if (ble_datatrans_cli_write_char(conn_idx, tx_buf, cur_cnt) != BLE_ERR_NO_ERROR) {
-                AT_TRACE("data send fail\r\n");
-            }
-        }
+    if (at_ble_cb.msg_cfg & ATBLE_NTF_PASSTH_MODE_ENTER) {
+        AT_RSP_DIRECT("+BLE_PT_MODE_ENTER\r\n", 20);
     }
-    at_hw_dma_receive_stop();
-    at_hw_irq_receive_config();
-#else
+
+    at_ble_cb.passth_mode_on = true;
+
     while (1) {
         if(reset) {
             reset = false;
             sys_memset(tx_buf, 0, ATBLE_PASSTH_MAX_SIZE);
         }
+
+        ble_gattc_mtu_get(conn_idx, &mtu);
+        max_len = ble_min(mtu - 3, ATBLE_PASSTH_MAX_SIZE);
+
         cur_cnt = at_hw_dma_receive_start((uint32_t)tx_buf, ATBLE_PASSTH_MAX_SIZE, 10);
 
         if (at_ble_cb.disconn_flag == true) {
@@ -2298,22 +2295,27 @@ void at_ble_passth_cli_mode_enable(int argc, char **argv)
 
         if (cur_cnt == 0) {
             continue;
-        }
-        else {
+        } else {
             reset = true;
             if (at_ble_terminate_string_check(tx_buf))
                 break;
 
             if (ble_datatrans_cli_write_char(conn_idx, tx_buf, cur_cnt) != BLE_ERR_NO_ERROR) {
-                AT_TRACE("data send fail\r\n");
+                dbg_print(ERR, "data send fail\r\n");
             }
         }
     }
     at_hw_dma_receive_stop();
-#endif
+
     sys_mfree(tx_buf);
     ble_datatrans_cli_rx_cb_unreg();
     ble_gattc_co_cb_reg(at_ble_gattc_co_cb);
+
+    if (at_ble_cb.msg_cfg & ATBLE_NTF_PASSTH_MODE_EXIT) {
+        AT_RSP_DIRECT("+BLE_PT_MODE_EXIT\r\n", 19);
+    }
+
+    at_ble_cb.passth_mode_on = false;
 
     return;
 
@@ -2620,13 +2622,50 @@ Usage:
     AT_RSP_OK();
 }
 
+void at_ble_msg_cfg(int argc, char **argv)
+{
+    char *endptr = NULL;
+    uint32_t cfg;
+
+    AT_RSP_START(128);
+
+    if (argc == 1) {
+        if (argv[0][strlen(argv[0]) - 1] == AT_QUESTION) {
+            AT_RSP("+BLEMSGCFG:%08u\r\n", (unsigned int)at_ble_cb.msg_cfg);
+            AT_RSP_OK();
+            return;
+        } else {
+            goto Error;
+        }
+    } else if (argc == 2) {
+        if (argv[1][0] == AT_QUESTION) {
+            goto Usage;
+        }
+
+        at_ble_cb.msg_cfg = (uint32_t)strtoul((const char *)argv[1], &endptr, 10);
+    }
+
+    AT_RSP_OK();
+    return;
+
+Error:
+    AT_RSP_ERR();
+    return;
+
+Usage:
+    AT_RSP("+BLEMSGCFG=<cfg>\r\n");
+    AT_RSP_OK();
+}
+
 static void at_ble_sec_authen_cmpl(uint8_t conn_idx, uint8_t result)
 {
     char buffer[50] = {0};
     int data_size;
 
-    data_size = co_snprintf(buffer, 50, "+BLEAUTHENCMPL:%d,%d\r\n", conn_idx, result);
-    AT_RSP_DIRECT(buffer, data_size);
+    if (at_ble_cb.passth_mode_on == false) {
+        data_size = co_snprintf(buffer, 50, "+BLEAUTHENCMPL:%d,%d\r\n", conn_idx, result);
+        AT_RSP_DIRECT(buffer, data_size);
+    }
 }
 
 static void at_ble_sec_input_key_req(uint8_t conn_idx)
@@ -2634,8 +2673,10 @@ static void at_ble_sec_input_key_req(uint8_t conn_idx)
     char buffer[50] = {0};
     int data_size;
 
-    data_size = co_snprintf(buffer, 50, "+BLEPASSKEYREQ:%d\r\n", conn_idx);
-    AT_RSP_DIRECT(buffer, data_size);
+    if (at_ble_cb.passth_mode_on == false) {
+        data_size = co_snprintf(buffer, 50, "+BLEPASSKEYREQ:%d\r\n", conn_idx);
+        AT_RSP_DIRECT(buffer, data_size);
+    }
 }
 
 static void at_ble_sec_key_cfm_req(uint8_t conn_idx, uint32_t number)
@@ -2643,7 +2684,38 @@ static void at_ble_sec_key_cfm_req(uint8_t conn_idx, uint32_t number)
     char buffer[50] = {0};
     int data_size;
 
-    data_size = co_snprintf(buffer, 50, "+BLECOMPAREREQ:%d,%d\r\n", conn_idx, number);
-    AT_RSP_DIRECT(buffer, data_size);
+    if (at_ble_cb.passth_mode_on == false) {
+        data_size = co_snprintf(buffer, 50, "+BLECOMPAREREQ:%d,%d\r\n", conn_idx, number);
+        AT_RSP_DIRECT(buffer, data_size);
+    }
 }
 
+static void at_ble_sec_key_display(uint8_t conn_idx, uint32_t number)
+{
+    char buffer[50] = {0};
+    int data_size;
+
+    if (at_ble_cb.passth_mode_on == false) {
+        data_size = co_snprintf(buffer, 50, "+BLEKEYDISPLAY:%d,%d\r\n", conn_idx, number);
+        AT_RSP_DIRECT(buffer, data_size);
+    }
+}
+
+static void at_ble_sec_encrypted(uint8_t conn_idx)
+{
+    char cmd_passth_srv[] = {"AT+BLEPASSTH=0"};
+    char cmd_passth_cli[] = {"AT+BLEPASSTHCLI=0"};
+    ble_device_t *p_dev = dm_find_dev_by_conidx(conn_idx);
+
+    if (p_dev == NULL) {
+        return;
+    }
+
+    if (at_ble_cb.passth_auto_enable_flag && (at_ble_cb.msg_cfg & ATBLE_PASSTH_AUTO_ON_ENCRYPT)) {
+        if (p_dev->role == 1) {
+            at_hw_fill_rx_buf(cmd_passth_srv, strlen(cmd_passth_srv) + 1);
+        } else if(p_dev->role == 0) {
+            at_hw_fill_rx_buf(cmd_passth_cli, strlen(cmd_passth_cli) + 1);
+        }
+    }
+}

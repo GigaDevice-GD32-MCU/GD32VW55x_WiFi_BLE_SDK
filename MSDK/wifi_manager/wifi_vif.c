@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -735,7 +735,7 @@ const char *wifi_vif_hostname_get(int vif_idx)
 */
 int wifi_vif_ap_set_max_conn(int vif_idx, uint8_t max_conn)
 {
-    if (vif_idx >= CFG_VIF_NUM) {
+    if ((vif_idx < 0) || (vif_idx >= CFG_VIF_NUM)) {
         return -1;
     }
 

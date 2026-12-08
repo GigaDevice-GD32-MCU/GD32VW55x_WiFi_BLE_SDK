@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -134,26 +134,62 @@ void DMA_Channel3_IRQHandler(void)
 }
 #endif
 
+__attribute__((weak)) void DMA_Channel6_IRQHandler(void)
+{
+    sys_int_enter();                            /* Tell the OS that we are starting an ISR            */
+
+#if (defined(CONFIG_ATCMD) && !defined(CONFIG_ATCMD_SPI))
+    if (AT_UART == UART2) {
+        at_uart_tx_dma_irq_hdl(DMA_CH6);
+    }
+#endif
+
 #ifdef TRACE_UART_DMA
-#ifdef CONFIG_PLATFORM_ASIC
-#ifdef CFG_BLE_HCI_MODE
-void DMA_Channel6_IRQHandler(void)
-{
-    trace_uart_dma_channel_irq_hdl();
+    if (TRACE_UART == UART2) {
+        trace_uart_dma_channel_irq_hdl();
+    }
+#endif
+
+    sys_int_exit();                             /* Tell the OS that we are leaving the ISR            */
 }
-#else
-void DMA_Channel7_IRQHandler(void)
+
+__attribute__((weak)) void DMA_Channel7_IRQHandler(void)
 {
-    trace_uart_dma_channel_irq_hdl();
+    sys_int_enter();                            /* Tell the OS that we are starting an ISR            */
+
+#if (defined(CONFIG_ATCMD) && !defined(CONFIG_ATCMD_SPI))
+    if (AT_UART == USART0) {
+        at_uart_tx_dma_irq_hdl(DMA_CH7);
+    }
+#endif
+
+#ifdef TRACE_UART_DMA
+    if (TRACE_UART == USART0) {
+        trace_uart_dma_channel_irq_hdl();
+    }
+#endif
+
+    sys_int_exit();                             /* Tell the OS that we are leaving the ISR            */
 }
-#endif      // CFG_BLE_HCI_MODE end
-#else
-void DMA_Channel1_IRQHandler(void)
+
+__attribute__((weak)) void DMA_Channel1_IRQHandler(void)
 {
-    trace_uart_dma_channel_irq_hdl();
+    sys_int_enter();                            /* Tell the OS that we are starting an ISR            */
+
+#if (defined(CONFIG_ATCMD) && !defined(CONFIG_ATCMD_SPI))
+    if (AT_UART == UART1) {
+        at_uart_tx_dma_irq_hdl(DMA_CH1);
+    }
+#endif
+
+#ifdef TRACE_UART_DMA
+    if (TRACE_UART == UART1) {
+        trace_uart_dma_channel_irq_hdl();
+    }
+#endif
+
+    sys_int_exit();                             /* Tell the OS that we are leaving the ISR            */
 }
-#endif     // CONFIG_PLATFORM_ASIC end
-#endif     // TRACE_UART_DMA end
 
 #if defined CONFIG_ATCMD && defined HCI_UART_RX_DMA
 #error "THE ATCMD AND HCI_UART_RX_DMA SHOULD NOT USE SAME UART PORT AT THE SAME TIME"
@@ -189,7 +225,7 @@ __attribute__((weak)) void DMA_Channel0_IRQHandler(void)
 
     DEBUG_ASSERT(AT_UART != LOG_UART);
 
-#if defined CONFIG_ATCMD
+#if (defined(CONFIG_ATCMD) && !defined(CONFIG_ATCMD_SPI))
     if (AT_UART == UART1) {
         at_uart_rx_dma_irq_hdl(DMA_CH0);
     }
@@ -210,7 +246,7 @@ __attribute__((weak)) void DMA_Channel5_IRQHandler(void)
 
     DEBUG_ASSERT(AT_UART != LOG_UART);
 
-#if defined CONFIG_ATCMD
+#if (defined(CONFIG_ATCMD) && !defined(CONFIG_ATCMD_SPI))
     if (AT_UART == UART2) {
         at_uart_rx_dma_irq_hdl(DMA_CH5);
     }

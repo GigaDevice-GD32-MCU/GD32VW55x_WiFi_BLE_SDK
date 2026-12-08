@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -1478,7 +1478,7 @@ void at_ota_demo_start(int argc, char **argv)
     /* send OK RSP*/
     AT_RSP_OK();
 
-    /* 2. subscribe OTA topic， wildcast char is '+' */
+    /* 2. subscribe OTA topic, wildcast char is '+' */
     at_mqtt_msg_sub(g_mqtt_ctx, ALI_ECS_SUB_TOPIC_OTA_VW553, 0, 1);
 
     /* 3. subscribe RESET topic */

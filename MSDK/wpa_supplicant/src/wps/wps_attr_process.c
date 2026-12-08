@@ -1,7 +1,7 @@
 /*
  * Wi-Fi Protected Setup - attribute processing
  * Copyright (c) 2008, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -286,4 +286,3 @@ int wps_process_ap_settings(struct wps_parse_attr *attr,
 }
 
 #endif /* CONFIG_WPS */ /* GD modify */
-

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -34,6 +34,9 @@ OF SUCH DAMAGE.
 #include <stdint.h>
 #include "platform_def.h"
 #include "user_setting.h"
+#ifdef CONFIG_SIGNALING_TEST_SUPPORT
+#include "wifi_import.h"
+#endif
 
 user_setting_param_t user_setting;
 
@@ -134,6 +137,10 @@ void user_setting_init(void)
 
     user_setting.ble_tgt_tx_pwr_user_enable = 0;
 #endif
+/* Referenced by the WiFi lib (see wifi_import.h) to enable the signaling test behaviors */
+#ifdef CONFIG_SIGNALING_TEST_SUPPORT
+    macif_set_wifi_signaling_test(1);
+#endif
 }
 
 void user_setting_pwrbyrate_tbl_check(uint8_t cck_pwr_idx_base, uint8_t ofdm_pwr_idx_base,
@@ -180,4 +187,3 @@ void user_setting_max_pwr_table(uint8_t table_idx, uint8_t value_idx, int8_t val
     ble_max_pwr_tbl_user[table_idx][value_idx] = value;
     user_setting.ble_max_tx_pwr_user_enable = enable;
 }
-

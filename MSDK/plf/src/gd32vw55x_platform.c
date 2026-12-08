@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -61,6 +61,12 @@ OF SUCH DAMAGE.
 
 #ifdef CFG_BLE_HCI_MODE
 #include "ble_uart.h"
+#endif
+
+#ifdef CONFIG_PLATFORM_FPGA
+#define RTC_CLOCK_SOURCE_HXTAL_DIV_RTCDIV
+#else
+#define RTC_CLOCK_SOURCE_IRC32K
 #endif
 
 // Indicate WiFi is existed or not (CFG_WLAN_SUPPORT)
@@ -676,6 +682,16 @@ void rf_pmu_par_config(void)
 
 int rf_power_on(void)
 {
+    bool wifi_support = false;
+    bool ble_support = false;
+
+#ifdef CFG_WLAN_SUPPORT
+    wifi_support = true;
+#endif
+#ifdef CFG_BLE_SUPPORT
+    ble_support = true;
+#endif
+
 #ifdef CONFIG_PLATFORM_FPGA
     // Enable SPI
     rf_spi_config();
@@ -690,7 +706,7 @@ int rf_power_on(void)
     rf_pmu_par_config();
 
     // init rfi
-    rfi_init();
+    rfi_init(wifi_support, ble_support);
 
     // Add the initial configuration of the RF/ADC/DAC/etc.
     hal_init_rf();
@@ -705,12 +721,6 @@ void rf_power_off(void)
     rcu_periph_clock_disable(RCU_RF);
 #endif /* CONFIG_PLATFORM_ASIC */
 }
-
-#ifdef CONFIG_PLATFORM_FPGA
-#define RTC_CLOCK_SOURCE_HXTAL_DIV_RTCDIV
-#else
-#define RTC_CLOCK_SOURCE_IRC32K
-#endif
 
 __IO uint32_t prescaler_a = 0, prescaler_s = 0;
 

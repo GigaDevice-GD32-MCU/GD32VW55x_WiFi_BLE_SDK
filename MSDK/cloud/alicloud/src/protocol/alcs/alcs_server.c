@@ -156,10 +156,23 @@ void alcs_rec_auth(CoAPContext *ctx, const char *paths, NetworkAddr *from, CoAPM
         struct list_head *svr_head = get_svr_session_list();
         remove_session_safe (ctx, svr_head, &devKey);
 
+        char path[100] = {0};
+        if ((pklen + dnlen) >= (int)sizeof(path)) {
+            res_code = ALCS_AUTH_INVALIDPARAM;
+            pk[pklen] = tmp1;
+            dn[dnlen] = tmp2;
+            break;
+        }
+
         session_item * session = (session_item *)coap_malloc(sizeof(session_item));
+        if (session == NULL) {
+            res_code = ALCS_AUTH_INTERNALERROR;
+            pk[pklen] = tmp1;
+            dn[dnlen] = tmp2;
+            break;
+        }
         gen_random_key((unsigned char *)session->randomKey, RANDOMKEY_LEN);
         session->sessionId = ++sessionid_seed;
-        char path[100] = {0};
         strncpy(path, pk, sizeof(path));
         strncat(path, dn, sizeof(path) - strlen(path) - 1);
         CoAPPathMD5_sum(path, strlen(path), session->pk_dn, PK_DN_CHECKSUM_LEN);

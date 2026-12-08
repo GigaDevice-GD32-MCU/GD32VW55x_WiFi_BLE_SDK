@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -162,11 +162,7 @@ typedef struct ble_init_param
     ble_gap_write_att_perm_t name_perm;         /*!< Permission requirement to write name in GATT database */
     ble_gap_write_att_perm_t appearance_perm;   /*!< Permission requirement to write appearance  in GATT database  */
 
-    uint32_t ble_task_stack_size;       /*!< BLE task's stack size in words (4 bytes) */
-    uint32_t ble_task_priority;         /*!< BLE task's priority */
-
-    uint32_t ble_app_task_stack_size;   /*!< BLE app task's stack size in words (4 bytes) */
-    uint32_t ble_app_task_priority;     /*!< BLE app task's priority */
+    bool    controller_only;            /*!< Only use BLE controller, BLE host components won't be initialized */
 
     ble_cfg_func_t   en_cfg;            /*!< BLE stack function configuration */
     ble_os_api_t    *p_os_api;          /*!< Pinter to OS related functions */
@@ -174,13 +170,32 @@ typedef struct ble_init_param
     ble_uart_func_t *p_hci_uart_func;   /*!< Pointer to HCI uart related functions */
 } ble_init_param_t;
 
+/* BLE task parameters */
+typedef struct ble_task_param
+{
+    uint32_t ble_task_stack_size;       /*!< BLE task's stack size in words (4 bytes) */
+    uint32_t ble_task_priority;         /*!< BLE task's priority */
+
+    uint32_t ble_app_task_stack_size;   /*!< BLE app task's stack size in words (4 bytes), 0 when controller_only is true */
+    uint32_t ble_app_task_priority;     /*!< BLE app task's priority */
+} ble_task_param_t;
+
 /*!
-    \brief      Initialize the BLE software
+    \brief      Initialize the BLE software, BLE tasks are created by @ref ble_sw_task_create
     \param[in]  p_param: pointer to init parameters
     \param[out] none
     \retval     ble_status_t: BLE_ERR_NO_ERROR on success, otherwise an error code
 */
 ble_status_t ble_sw_init(ble_init_param_t *p_param);
+
+/*!
+    \brief      Create BLE stack task and BLE app task
+    \details    Call after @ref ble_sw_init and application init, the tasks may preempt the caller and run immediately
+    \param[in]  p_param: pointer to task parameters
+    \param[out] none
+    \retval     ble_status_t: BLE_ERR_NO_ERROR on success, otherwise an error code
+*/
+ble_status_t ble_sw_task_create(ble_task_param_t *p_param);
 
 /*!
     \brief      Deinit BLE software module

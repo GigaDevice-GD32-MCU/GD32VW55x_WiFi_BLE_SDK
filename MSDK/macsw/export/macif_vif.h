@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -206,6 +206,78 @@ int8_t macif_vif_roaming_rssi_get(uint32_t vif_idx);
  ****************************************************************************************
  */
 uint8_t macif_vif_country_code_get(uint32_t vif_idx);
+
+// Highest 2.4GHz channel considered by softap auto channel selection
+#define MACIF_AP_ACS_CHAN_MAX           13
+// Cost reported for a channel on which softap is not allowed to start
+#define MACIF_AP_ACS_COST_INVALID       0xFFFFFFFFUL
+// Busy ratio reported for a channel without valid survey during the last scan
+#define MACIF_AP_ACS_BUSY_INVALID       0xFFFF
+
+/// Per channel result of softap auto channel selection
+struct macif_ap_acs_chan_info
+{
+    /// Total cost of the channel (bss_cost + load_cost),
+    /// MACIF_AP_ACS_COST_INVALID if softap is not allowed on it
+    uint32_t cost;
+    /// Part of the cost due to the BSSs (beacons) found on this and overlapping channels
+    uint32_t bss_cost;
+    /// Part of the cost due to the measured channel load (CCA busy) and noise floor
+    uint32_t load_cost;
+    /// CCA busy ratio measured on the channel (in 1/1000), MACIF_AP_ACS_BUSY_INVALID if not measured
+    uint16_t busy_permille;
+    /// Noise floor measured on the channel (in dBm), 0 if not measured
+    int8_t noise_dbm;
+    /// Number of BSSs found on the channel itself
+    uint8_t bss_num;
+};
+
+/**
+ ****************************************************************************************
+ * @brief Start ACS: ask the WiFi task to record the per channel survey (CCA busy, noise
+ * floor) during the following scans
+ *
+ * The survey table is allocated by the WiFi task (no memory used out of ACS). Call it
+ * before the ACS scan; @ref macif_vif_ap_auto_channel_select ends ACS and frees it.
+ *
+ * @param[in] chan_num Number of channels recorded (channel 1 to chan_num),
+ *                     MACIF_AP_ACS_CHAN_MAX for 2.4GHz ACS
+ *
+ * @return 0 if the request has been sent, non-zero otherwise (ACS then only uses the
+ *         BSS cost)
+ ****************************************************************************************
+ */
+int macif_vif_ap_acs_start(uint8_t chan_num);
+
+/**
+ ****************************************************************************************
+ * @brief Select the cleanest 2.4GHz channel for softap (ACS)
+ *
+ * The cost of each channel is the sum of:
+ * - BSS cost: every BSS in the latest scan results adds a cost, weighted by its RSSI and
+ *   by the spectrum overlap, to its own channel and to the overlapping channels around it.
+ *   Additional BSSs of the same radio (same BSSID except the last byte) only count for a
+ *   fraction since they only add beacon overhead.
+ * - Load cost: CCA busy ratio measured by HW on each channel during the latest scan, plus
+ *   the noise floor excess over the lowest noise of all channels. This catches traffic and
+ *   non-WiFi interference that cannot be seen from beacons (e.g. a STA transmitting close
+ *   to us). It is only used if all allowed channels have been measured.
+ * The allowed channel with the lowest cost is selected. Channel 1/6/11 is preferred if
+ * its cost is close to the lowest one.
+ * A full scan (preferably passive, so that probe responses do not count as channel load)
+ * shall be done before calling this function, after @ref macif_vif_ap_acs_start.
+ * This function ends ACS: it gets the survey from the WiFi task, which then frees the
+ * survey table (so it must be called even if the scan failed). It blocks until the WiFi
+ * task answers and must not be called in the WiFi task context.
+ *
+ * @param[out] info optional array of (MACIF_AP_ACS_CHAN_MAX + 1) entries indexed by channel
+ *                  number (index 0 unused) to get the details of each channel. cost is set
+ *                  to MACIF_AP_ACS_COST_INVALID for channels not allowed. Can be NULL.
+ *
+ * @return selected channel (1 - MACIF_AP_ACS_CHAN_MAX), 0 if no channel is allowed.
+ ****************************************************************************************
+ */
+uint8_t macif_vif_ap_auto_channel_select(struct macif_ap_acs_chan_info *info);
 
 #ifdef CFG_WIFI_MESH_SMART
 /**

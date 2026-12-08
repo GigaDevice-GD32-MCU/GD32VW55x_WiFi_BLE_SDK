@@ -1,6 +1,6 @@
 /* coap_block.c -- block transfer
  *
- * Copyright (C) 2010--2012,2015-2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2010--2012,2015-2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -1598,9 +1598,14 @@ check_if_next_block(coap_rblock_t *rec_blocks, uint32_t block_num) {
 #endif /* COAP_SERVER_SUPPORT */
 
 static int
-check_all_blocks_in(coap_rblock_t *rec_blocks, size_t total_blocks) {
+check_all_blocks_in(coap_rblock_t *rec_blocks) {
   uint32_t i;
   uint32_t block = 0;
+
+  if (rec_blocks->total_blocks == 0) {
+    /* Not seen block with More bit unset yet */
+    return 0;
+  }
 
   for (i = 0; i < rec_blocks->used; i++) {
     if (block < rec_blocks->range[i].begin)
@@ -1608,10 +1613,6 @@ check_all_blocks_in(coap_rblock_t *rec_blocks, size_t total_blocks) {
     if (block < rec_blocks->range[i].end)
       block = rec_blocks->range[i].end;
   }
-  /* total_blocks counts from 1 */
-  if (block + 1 < total_blocks)
-    return 0;
-
   return 1;
 }
 
@@ -1870,7 +1871,7 @@ coap_send_q_blocks(coap_session_t *session,
   if (send_pdu == COAP_SEND_INC_PDU &&
       (mid = coap_send_internal(session, pdu)) == COAP_INVALID_MID) {
     /* Not expected, underlying issue somewhere */
-    coap_delete_pdu(block_pdu);
+    coap_delete_pdu_lkd(block_pdu);
     return COAP_INVALID_MID;
   }
 
@@ -1913,8 +1914,8 @@ coap_send_q_blocks(coap_session_t *session,
                                                  block.szx),
                             buf)) {
       coap_log_warn("Internal update issue option\n");
-      coap_delete_pdu(block_pdu);
-      coap_delete_pdu(t_pdu);
+      coap_delete_pdu_lkd(block_pdu);
+      coap_delete_pdu_lkd(t_pdu);
       break;
     }
 
@@ -1924,8 +1925,8 @@ coap_send_q_blocks(coap_session_t *session,
                         block.num,
                         block.szx)) {
       coap_log_warn("Internal update issue data\n");
-      coap_delete_pdu(block_pdu);
-      coap_delete_pdu(t_pdu);
+      coap_delete_pdu_lkd(block_pdu);
+      coap_delete_pdu_lkd(t_pdu);
       break;
     }
     if (COAP_PDU_IS_RESPONSE(block_pdu)) {
@@ -1934,7 +1935,7 @@ coap_send_q_blocks(coap_session_t *session,
     mid = coap_send_internal(session, block_pdu);
     if (mid == COAP_INVALID_MID) {
       /* Not expected, underlying issue somewhere */
-      coap_delete_pdu(t_pdu);
+      coap_delete_pdu_lkd(t_pdu);
       return COAP_INVALID_MID;
     }
     block_pdu = t_pdu;
@@ -2085,7 +2086,8 @@ track_fetch_observe(coap_pdu_t *pdu, coap_lg_crcv_t *lg_crcv,
       }
       coap_delete_bin_const(lg_crcv->obs_token[block_num]);
 
-      lg_crcv->obs_token_cnt = block_num + 1;
+      if (lg_crcv->obs_token_cnt <= block_num)
+        lg_crcv->obs_token_cnt = block_num + 1;
       lg_crcv->obs_token[block_num] = coap_new_bin_const(token->s,
                                                          token->length);
       if (lg_crcv->obs_token[block_num] == NULL)
@@ -2721,8 +2723,13 @@ skip_app_handler:
 #endif /* COAP_SERVER_SUPPORT */
 
 static int
-update_received_blocks(coap_rblock_t *rec_blocks, uint32_t block_num) {
+update_received_blocks(coap_rblock_t *rec_blocks, uint32_t block_num, uint32_t block_m) {
   uint32_t i;
+
+  if (rec_blocks->total_blocks && block_num + 1 > rec_blocks->total_blocks) {
+    /* received block number greater than Block No defined when More bit unset */
+    return 0;
+  }
 
   /* Reset as there is activity */
   rec_blocks->retry = 0;
@@ -2770,6 +2777,9 @@ update_received_blocks(coap_rblock_t *rec_blocks, uint32_t block_num) {
     rec_blocks->range[i].begin = rec_blocks->range[i].end = block_num;
     rec_blocks->used++;
   }
+  if (!block_m)
+    rec_blocks->total_blocks = block_num + 1;
+
   coap_ticks(&rec_blocks->last_seen);
   return 1;
 }
@@ -2808,7 +2818,6 @@ coap_handle_request_put_block(coap_context_t *context,
   size_t rtag_length;
   const uint8_t *rtag;
   uint32_t max_block_szx;
-  size_t chunk;
   int update_data;
   unsigned int saved_num;
   size_t saved_offset;
@@ -2939,7 +2948,6 @@ coap_handle_request_put_block(coap_context_t *context,
     coap_log_debug("** %s: lg_srcv %p initialized\n",
                    coap_session_str(session), (void *)lg_srcv);
     memset(lg_srcv, 0, sizeof(coap_lg_srcv_t));
-    coap_ticks(&lg_srcv->last_used);
     lg_srcv->resource = resource;
     if (resource == context->unknown_resource ||
         resource == context->proxy_uri_resource)
@@ -2967,6 +2975,7 @@ coap_handle_request_put_block(coap_context_t *context,
     lg_srcv->body_data = NULL;
     LL_PREPEND(session->lg_srcv, lg_srcv);
   }
+  coap_ticks(&lg_srcv->last_used);
 
   if (block_option == COAP_OPTION_BLOCK1 &&
       session->block_mode & COAP_BLOCK_NOT_RANDOM_BLOCK1 &&
@@ -3001,7 +3010,6 @@ coap_handle_request_put_block(coap_context_t *context,
   lg_srcv->last_mid = pdu->mid;
   lg_srcv->last_type = pdu->type;
 
-  chunk = (size_t)1 << (block.szx + 4);
   update_data = 0;
   saved_num = block.num;
   saved_offset = offset;
@@ -3009,7 +3017,7 @@ coap_handle_request_put_block(coap_context_t *context,
   while (offset < saved_offset + length) {
     if (!check_if_received_block(&lg_srcv->rec_blocks, block.num)) {
       /* Update list of blocks received */
-      if (!update_received_blocks(&lg_srcv->rec_blocks, block.num)) {
+      if (!update_received_blocks(&lg_srcv->rec_blocks, block.num, block.m)) {
         coap_handle_event_lkd(context, COAP_EVENT_PARTIAL_BLOCK, session);
         coap_add_data(response, sizeof("Too many missing blocks")-1,
                       (const uint8_t *)"Too many missing blocks");
@@ -3032,8 +3040,8 @@ coap_handle_request_put_block(coap_context_t *context,
     if (lg_srcv->total_len < saved_offset + length) {
       lg_srcv->total_len = saved_offset + length;
     }
-    lg_srcv->body_data = coap_block_build_body(lg_srcv->body_data, length, data,
-                                               saved_offset, lg_srcv->total_len);
+    lg_srcv->body_data = coap_block_build_body_lkd(lg_srcv->body_data, length, data,
+                                                   saved_offset, lg_srcv->total_len);
     if (!lg_srcv->body_data) {
       coap_add_data(response, sizeof("Memory issue")-1,
                     (const uint8_t *)"Memory issue");
@@ -3043,23 +3051,24 @@ coap_handle_request_put_block(coap_context_t *context,
   }
 
   if (block.m ||
-      !check_all_blocks_in(&lg_srcv->rec_blocks,
-                           (uint32_t)(lg_srcv->total_len + chunk -1)/chunk)) {
+      !check_all_blocks_in(&lg_srcv->rec_blocks)) {
     /* Not all the payloads of the body have arrived */
     if (block.m) {
       uint8_t buf[4];
 
 #if COAP_Q_BLOCK_SUPPORT
       if (block_option == COAP_OPTION_Q_BLOCK1) {
-        if (check_all_blocks_in(&lg_srcv->rec_blocks,
-                                (uint32_t)(lg_srcv->total_len + chunk -1)/chunk)) {
+        if (check_all_blocks_in(&lg_srcv->rec_blocks)) {
           goto give_app_data;
         }
         if (lg_srcv->rec_blocks.used == 1 &&
             (lg_srcv->rec_blocks.range[0].end % COAP_MAX_PAYLOADS(session)) + 1
             == COAP_MAX_PAYLOADS(session)) {
-          /* Blocks could arrive in wrong order */
-          block.num = lg_srcv->rec_blocks.range[0].end;
+          if (block.num != lg_srcv->rec_blocks.range[0].end) {
+            /* Blocks could arrive in wrong order */
+            block.num = lg_srcv->rec_blocks.range[0].end;
+            goto skip_app_handler;
+          }
         } else {
           /* The remote end will be sending the next one unless this
              is a MAX_PAYLOADS and all previous have been received */
@@ -3084,8 +3093,7 @@ coap_handle_request_put_block(coap_context_t *context,
        * complete payload to application and acknowledge this current
        * block.
        */
-      if (!check_all_blocks_in(&lg_srcv->rec_blocks,
-                               (uint32_t)(lg_srcv->total_len + chunk -1)/chunk)) {
+      if ((total == 0 && block.m) || !check_all_blocks_in(&lg_srcv->rec_blocks)) {
         /* Ask for the next block */
         coap_insert_option(response, block_option,
                            coap_encode_var_safe(buf, sizeof(buf),
@@ -3105,8 +3113,10 @@ coap_handle_request_put_block(coap_context_t *context,
           tmp_pdu->code = COAP_RESPONSE_CODE(231);
           coap_send_internal(session, tmp_pdu);
         }
-        coap_update_token(response, lg_srcv->last_token->length, lg_srcv->last_token->s);
-        coap_update_token(pdu, lg_srcv->last_token->length, lg_srcv->last_token->s);
+        if (lg_srcv->last_token) {
+          coap_update_token(response, lg_srcv->last_token->length, lg_srcv->last_token->s);
+          coap_update_token(pdu, lg_srcv->last_token->length, lg_srcv->last_token->s);
+        }
         /* Pass the assembled pdu and body to the application */
         goto give_app_data;
       }
@@ -3624,12 +3634,23 @@ lg_xmit_finished:
 }
 #endif /* COAP_CLIENT_SUPPORT */
 
+COAP_API coap_binary_t *
+coap_block_build_body(coap_binary_t *body_data, size_t length,
+                      const uint8_t *data, size_t offset, size_t total) {
+  coap_binary_t *ret;
+
+  coap_lock_lock(NULL, return NULL);
+  ret = coap_block_build_body_lkd(body_data, length, data, offset, total);
+  coap_lock_unlock(NULL);
+  return ret;
+}
+
 /*
  * Re-assemble payloads into a body
  */
 coap_binary_t *
-coap_block_build_body(coap_binary_t *body_data, size_t length,
-                      const uint8_t *data, size_t offset, size_t total) {
+coap_block_build_body_lkd(coap_binary_t *body_data, size_t length,
+                          const uint8_t *data, size_t offset, size_t total) {
   if (data == NULL)
     return NULL;
   if (body_data == NULL && total) {
@@ -3637,6 +3658,12 @@ coap_block_build_body(coap_binary_t *body_data, size_t length,
   }
   if (body_data == NULL)
     return NULL;
+
+  /* Check no overflow (including a 8 byte small headroom) */
+  if (SIZE_MAX - length < 8 || offset > SIZE_MAX - length - 8) {
+    coap_delete_binary(body_data);
+    return NULL;
+  }
 
   /* Update saved data */
   if (offset + length <= total && body_data->length >= total) {
@@ -3805,6 +3832,7 @@ reinit:
           lg_crcv->block_option = block_opt;
           lg_crcv->last_type = rcvd->type;
           lg_crcv->rec_blocks.used = 0;
+          lg_crcv->rec_blocks.total_blocks = 0;
 #if COAP_Q_BLOCK_SUPPORT
           lg_crcv->rec_blocks.processing_payload_set = 0;
 #endif /* COAP_Q_BLOCK_SUPPORT */
@@ -3899,7 +3927,7 @@ reinit:
             lg_crcv->rec_blocks.latest_payload_set = this_payload_set;
 #endif /* COAP_Q_BLOCK_SUPPORT */
             /* Update list of blocks received */
-            if (!update_received_blocks(&lg_crcv->rec_blocks, block.num)) {
+            if (!update_received_blocks(&lg_crcv->rec_blocks, block.num, block.m)) {
               coap_handle_event_lkd(context, COAP_EVENT_PARTIAL_BLOCK, session);
               goto fail_resp;
             }
@@ -3917,14 +3945,13 @@ reinit:
             if (size2 < saved_offset + length) {
               size2 = saved_offset + length;
             }
-            lg_crcv->body_data = coap_block_build_body(lg_crcv->body_data, length, data,
-                                                       saved_offset, size2);
+            lg_crcv->body_data = coap_block_build_body_lkd(lg_crcv->body_data, length, data,
+                                                           saved_offset, size2);
             if (lg_crcv->body_data == NULL) {
               goto fail_resp;
             }
           }
-          if (block.m || !check_all_blocks_in(&lg_crcv->rec_blocks,
-                                              (size2 + chunk -1) / chunk)) {
+          if (block.m || !check_all_blocks_in(&lg_crcv->rec_blocks)) {
             /* Not all the payloads of the body have arrived */
             size_t len;
             coap_pdu_t *pdu;
@@ -3934,8 +3961,7 @@ reinit:
 #if COAP_Q_BLOCK_SUPPORT
               if (block_opt == COAP_OPTION_Q_BLOCK2) {
                 /* Blocks could arrive in wrong order */
-                if (check_all_blocks_in(&lg_crcv->rec_blocks,
-                                        (size2 + chunk -1) / chunk)) {
+                if (check_all_blocks_in(&lg_crcv->rec_blocks)) {
                   goto give_to_app;
                 }
                 if (check_all_blocks_in_for_payload_set(session,

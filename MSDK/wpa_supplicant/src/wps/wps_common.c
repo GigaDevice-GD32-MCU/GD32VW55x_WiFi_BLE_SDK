@@ -1,7 +1,7 @@
 /*
  * Wi-Fi Protected Setup - common functionality
  * Copyright (c) 2008-2012, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -500,7 +500,7 @@ char * wps_dev_type_bin2str(const u8 dev_type[WPS_DEV_TYPE_LEN], char *buf,
 }
 
 
-void uuid_gen_by_mac_addr(const u8 *mac_addr, u8 *uuid) /* GD modify */
+void uuid_gen_mac_addr(const u8 *mac_addr, u8 *uuid)
 {
 	const u8 *addr[2];
 	size_t len[2];

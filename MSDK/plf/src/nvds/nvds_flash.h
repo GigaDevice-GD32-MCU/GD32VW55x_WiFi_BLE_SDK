@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -267,5 +267,7 @@ int nvds_clean(const char *nvds_label);
  ****************************************************************************************
  */
 void nvds_dump(void *handle, uint8_t verbose, const char *namespace);
+
+void* nvds_get_handle_from_label(const char *nvds_label);
 
 #endif /* _NVDS_FLASH_H_ */

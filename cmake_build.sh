@@ -1,5 +1,12 @@
 #!/bin/bash
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BUILD_DIR="$SCRIPT_DIR/cmake_build"
+TOOLCHAIN_FILE="$SCRIPT_DIR/scripts/cmake/toolchain.cmake"
+DEFAULT_MAKEFLAGS="--output-sync=target"
+LOCAL_TOOLCHAIN_BIN="$SCRIPT_DIR/tools/gd32vw55x_toolchain_linux/bin"
+LOCAL_OPENOCD_BIN="$SCRIPT_DIR/tools/xpack-openocd-0.11.0-3_linux/bin"
+
 # set custom OpenOCD path
 # export OPENOCD_PATH=/path/to/openocd/bin
 # set custom toolchain path
@@ -17,60 +24,57 @@ else
     USER_CMD="-j"
 fi
 
-if [[ ! -e $PWD/MSDK/${APP} ]]; then
-    echo "build app error: $PWD/MSDK/${APP} is not exsit !!"
+if [[ ! -e $SCRIPT_DIR/MSDK/${APP} ]]; then
+    echo "build app error: $SCRIPT_DIR/MSDK/${APP} does not exist !!"
     exit 1
 fi
 
 # toolchain check and setup
-# Check for custom toolchain path first
-if [[ -n "$TOOLCHAIN_PATH" ]]; then
-    if [[ -e "$TOOLCHAIN_PATH" ]]; then
-        echo "Using custom toolchain path: $TOOLCHAIN_PATH"
-        export PATH=$PATH:$TOOLCHAIN_PATH
+# Prefer the repo-local toolchain first
+if [[ -e "$LOCAL_TOOLCHAIN_BIN/riscv-nuclei-elf-gcc" ]]; then
+    echo "Using repo toolchain path: $LOCAL_TOOLCHAIN_BIN"
+    export PATH="$LOCAL_TOOLCHAIN_BIN:$PATH"
+elif [[ -e "$SCRIPT_DIR/tools/gd32vw55x_toolchain_linux.tar.gz00" ]]; then
+    echo "Unzipping gd32vw55x toolchain ......."
+    cat "$SCRIPT_DIR/tools/gd32vw55x_toolchain_linux.tar.gz"* | tar xvz -C "$SCRIPT_DIR/tools/"
+    if [[ -e "$LOCAL_TOOLCHAIN_BIN/riscv-nuclei-elf-gcc" ]]; then
+        echo "Using repo toolchain path: $LOCAL_TOOLCHAIN_BIN"
+        export PATH="$LOCAL_TOOLCHAIN_BIN:$PATH"
     fi
-fi
-
-if ! type riscv-nuclei-elf-gcc > /dev/null 2>&1; then
-    if [[ ! -e ./tools/gd32vw55x_toolchain_linux ]]; then
-        if [[ -e ./tools/gd32vw55x_toolchain_linux.tar.gz00 ]]; then
-            echo "Unzip gd32vw55x toolchain ......."
-    #        tar xvzf ./tools/gd32vw55x_toolchain_linux.tar.gz -C ./tools
-            cat ./tools/gd32vw55x_toolchain_linux.tar.gz* | tar xvz -C ./tools/
-        else
-            echo "Please download the gd32vw55x toolchain from the website and put it in $PATH"
-            exit 1
-        fi
-    fi
-    echo "Using toolchain path: $PWD/tools/gd32vw55x_toolchain_linux/bin"
-    export PATH=$PATH:$PWD/tools/gd32vw55x_toolchain_linux/bin
+elif [[ -n "$TOOLCHAIN_PATH" ]] && [[ -e "$TOOLCHAIN_PATH" ]]; then
+    echo "Using custom toolchain path: $TOOLCHAIN_PATH"
+    export PATH="$TOOLCHAIN_PATH:$PATH"
 else
-    echo "Toolchain found in PATH: $(which riscv-nuclei-elf-gcc)"
+    if ! type riscv-nuclei-elf-gcc > /dev/null 2>&1; then
+        echo "Please download the gd32vw55x toolchain into tools or put it in PATH"
+        exit 1
+    else
+        echo "Toolchain found in PATH: $(which riscv-nuclei-elf-gcc)"
+    fi
 fi
 
 # OpenOCD check and setup
-# Check for custom OpenOCD path first
-if [[ -n "$OPENOCD_PATH" ]]; then
-    if [[ -e "$OPENOCD_PATH" ]]; then
-        echo "Using custom OpenOCD path: $OPENOCD_PATH"
-        export PATH=$PATH:$OPENOCD_PATH
+# Prefer the repo-local OpenOCD first
+if [[ -e "$LOCAL_OPENOCD_BIN/openocd" ]]; then
+    echo "Using repo OpenOCD path: $LOCAL_OPENOCD_BIN"
+    export PATH="$LOCAL_OPENOCD_BIN:$PATH"
+elif [[ -e "$SCRIPT_DIR/tools/xpack-openocd-0.11.0-3_linux.tar.gz" ]]; then
+    echo "Unzipping gd32vw55x OpenOCD ......."
+    tar xvzf "$SCRIPT_DIR/tools/xpack-openocd-0.11.0-3_linux.tar.gz" -C "$SCRIPT_DIR/tools"
+    if [[ -e "$LOCAL_OPENOCD_BIN/openocd" ]]; then
+        echo "Using repo OpenOCD path: $LOCAL_OPENOCD_BIN"
+        export PATH="$LOCAL_OPENOCD_BIN:$PATH"
     fi
-fi
-
-if ! type openocd > /dev/null 2>&1; then
-    if [[ ! -e ./tools/xpack-openocd-0.11.0-3_linux ]]; then
-        if [[ -e ./tools/xpack-openocd-0.11.0-3_linux.tar.gz ]]; then
-            echo "Unzip gd32vw55x opencod ......."
-            tar xvzf ./tools/xpack-openocd-0.11.0-3_linux.tar.gz -C ./tools
-        else
-            echo "Please download the gd32vw55x opencod from the website and put it in $PATH"
-            exit 1
-        fi
-    fi
-    echo "Using OpenOCD path: $PWD/tools/xpack-openocd-0.11.0-3_linux/bin"
-    export PATH=$PATH:$PWD/tools/xpack-openocd-0.11.0-3_linux/bin
+elif [[ -n "$OPENOCD_PATH" ]] && [[ -e "$OPENOCD_PATH" ]]; then
+    echo "Using custom OpenOCD path: $OPENOCD_PATH"
+    export PATH="$OPENOCD_PATH:$PATH"
 else
-    echo "OpenOCD found in PATH: $(which openocd)"
+    if ! type openocd > /dev/null 2>&1; then
+        echo "Please download the gd32vw55x OpenOCD into tools or put it in PATH"
+        exit 1
+    else
+        echo "OpenOCD found in PATH: $(which openocd)"
+    fi
 fi
 
 
@@ -113,17 +117,22 @@ if ! type cmake >/dev/null 2>&1; then
 fi
 
 
-if [[ ! -e cmake_build ]]; then
-    mkdir cmake_build
+if [[ ! -e "$BUILD_DIR" ]]; then
+    mkdir "$BUILD_DIR"
 fi
 
-cd cmake_build
-if [[ $USER_CMD = "clean" ]];then
-    rm ./* -rf
+if [[ $USER_CMD = "clean" ]]; then
+    rm "$BUILD_DIR"/* -rf
 else
-    cmake -G "Unix Makefiles" -DAPP=${APP} -DCONFIG_BLE_FEATURE=MAX -DCONFIG_MBEDTLS_VERSION="3.6.2" -DCMAKE_TOOLCHAIN_FILE:PATH=./scripts/cmake/toolchain.cmake  ..
+    # Configure
+    cmake -S "$SCRIPT_DIR" -B "$BUILD_DIR" -G "Unix Makefiles" -DCMAKE_MAKE_PROGRAM:FILEPATH="$(which make)" -DAPP=${APP} -DCONFIG_BLE_FEATURE=MAX -DCONFIG_MBEDTLS_VERSION=3.x --toolchain "$TOOLCHAIN_FILE"
 
-    make ${USER_CMD}
+    # Make
+    if [[ -n "$MAKEFLAGS" ]]; then
+        export MAKEFLAGS="$DEFAULT_MAKEFLAGS $MAKEFLAGS"
+    else
+        export MAKEFLAGS="$DEFAULT_MAKEFLAGS"
+    fi
+    cmake --build "$BUILD_DIR" -- ${USER_CMD}
 fi
-cd ../
 

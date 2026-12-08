@@ -1,7 +1,7 @@
 /*
  * hostapd / IEEE 802.11 authentication (ACL)
  * Copyright (c) 2003-2022, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.

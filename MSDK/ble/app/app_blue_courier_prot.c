@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -187,8 +187,8 @@ static void bcwp_wifi_scan(void)
     eloop_event_register(WIFI_MGMT_EVENT_SCAN_FAIL, bcwp_cb_scan_fail, NULL, NULL);
 
     if (wifi_management_scan(false, NULL) == -1) {
-    eloop_event_unregister(WIFI_MGMT_EVENT_SCAN_DONE, bcwp_cb_scan_done);
-    eloop_event_unregister(WIFI_MGMT_EVENT_SCAN_FAIL, bcwp_cb_scan_fail);
+        eloop_event_unregister(WIFI_MGMT_EVENT_SCAN_DONE, bcwp_cb_scan_done);
+        eloop_event_unregister(WIFI_MGMT_EVENT_SCAN_FAIL, bcwp_cb_scan_fail);
         dbg_print(ERR, "ble config wifi scan failed\r\n");
     }
 }

@@ -1,7 +1,7 @@
 /*
  * SAE-PK
  * Copyright (c) 2020, The Linux Foundation
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -386,6 +386,12 @@ int sae_pk_set_password(struct sae_data *sae, const char *password)
 	tmp->fingerprint_bits = 8 * tmp->sec + 19 * tmp->lambda / 4 - 5;
 	wpa_printf(MSG_DEBUG, "SAE-PK: Sec=%u Lambda=%zu fingerprint_bits=%zu",
 		   tmp->sec, tmp->lambda, tmp->fingerprint_bits);
+	if (tmp->fingerprint_bits > 8 * SAE_MAX_HASH_LEN) {
+		wpa_printf(MSG_INFO,
+			"SAE-PK: fingerprint_bits exceeds SAE_MAX_HASH_LEN");
+		bin_clear_free(pw, pw_len);
+		return -1;
+	}
 
 	/* Construct Fingerprint from PasswordBase by prefixing with Sec zero
 	 * octets and skipping the Sec_1b bits */

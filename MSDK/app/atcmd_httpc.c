@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -108,7 +108,6 @@ int parse_http_url(const char *url, char **host, char **path) {
         while (*p && *p != '/') {
             p++;
         }
-        host_end = p;
     }
 
     host_len = host_end - host_start;
@@ -181,7 +180,7 @@ static int compare_before_colon(const char *str1, const char *str2)
 
 /**
  * parse http client request args
- * return 0 success，-1 fail
+ * return 0 success, -1 fail
  */
 static int httpc_parse_req_args(int argc, char **argv, httpc_req_info_t *req_info)
 {
@@ -192,7 +191,6 @@ static int httpc_parse_req_args(int argc, char **argv, httpc_req_info_t *req_inf
     char *endptr = NULL;
     char *req_hdr = NULL;
     uint16_t req_hdr_len;
-    uint8_t idx, i;
     uint8_t req_hdr_start_idx;
 
     AT_RSP_START(256);
@@ -260,6 +258,15 @@ static int httpc_parse_req_args(int argc, char **argv, httpc_req_info_t *req_inf
                     goto Error;
                 }
                 strcpy(req_info->path, path);
+            } else {
+                /* When the path is empty, "/" is used by default. */
+                req_info->path = (char *)sys_malloc(2);
+                if (req_info->path == NULL) {
+                    AT_TRACE("sys_malloc for path fail\r\n");
+                    goto Error;
+                }
+                strcpy(req_info->path, "/");
+                req_info->path_len = 1;
             }
         } else {
             AT_TRACE("both url and host are empty\r\n");
@@ -287,9 +294,9 @@ static int httpc_parse_req_args(int argc, char **argv, httpc_req_info_t *req_inf
         }
 
         // only POST method exist data arg
-        if (req_info->method == POST) {
+        if (req_info->method == POST && argc > 7) {
             data = at_string_parse(argv[7]);
-            req_info->data_len = strlen(data);
+            req_info->data_len = (data != NULL ? strlen(data) : 0);
             if (req_info->data_len == 0) {
                 AT_TRACE("POST method but data is empty\r\n");
                 goto Error;
@@ -301,12 +308,16 @@ static int httpc_parse_req_args(int argc, char **argv, httpc_req_info_t *req_inf
                 goto Error;
             }
             strcpy(req_info->data, data);
+        } else if (req_info->method == POST) {
+            /* When argc == 7, the POST request does not include the data parameter. */
+            AT_TRACE("POST method requires data arg (argc=%d)\r\n", argc);
+            goto Error;
         }
 
         req_hdr_start_idx = (req_info->method == POST) ? 8 : 7;
 
         // parse http_req_header
-        if (argc > req_hdr_start_idx + 1) {
+        if (argc > req_hdr_start_idx) {
             for (int idx = req_hdr_start_idx, i = 0; idx < argc && i < MAX_HTTP_REQ_HEADER_NUM; idx++, i++) {
                 req_hdr = at_string_parse(argv[idx]);
                 req_hdr_len = (req_hdr != NULL ? strlen(req_hdr) : 0);
@@ -406,9 +417,9 @@ static err_t httpc_headers_done_cb(httpc_state_t *connection, void *arg, struct 
     err_t ret;
     httpc_connection_t *conn_settings = (httpc_connection_t *)arg;
 
-    // 处理 Content-Length 未知的情况（chunked transfer 或无 Content-Length）
+    // Handle the case where Content-Length is unknown (chunked transfer or no Content-Length)
     if (content_len == 0xFFFFFFFF) {
-        http_content_len = 0;  // 表示长度未知
+        http_content_len = 0;  // Indicates unknown length
         AT_TRACE("Content-Length unknown (chunked or not specified)\n");
     } else {
         http_content_len = content_len;
@@ -417,10 +428,17 @@ static err_t httpc_headers_done_cb(httpc_state_t *connection, void *arg, struct 
     char at_rsp_hdr[64] = {0};
     int at_rsp_hdr_len;
 
-    // check status code
-    if (hdr != NULL && hdr->payload != NULL && strstr((char*)hdr->payload, "200 OK") != NULL) {
-        AT_TRACE("recv header success!\n\n");
-        ret = ERR_OK;
+    // check status code: treat all 2xx as success
+    if (hdr != NULL && hdr->payload != NULL) {
+        char *space = (char*)memchr((char*)hdr->payload, ' ', hdr->len);
+        int status_code = (space != NULL && (space + 1) < ((char*)hdr->payload + hdr->len)) ? atoi(space + 1) : 0;
+        if (status_code >= 200 && status_code < 300) {
+            AT_TRACE("recv header success! status=%d\n\n", status_code);
+            ret = ERR_OK;
+        } else {
+            AT_TRACE("recv header fail, status=%d\n\n", status_code);
+            ret = ERR_ABRT;
+        }
     } else {
         AT_TRACE("recv header fail\n\n");
         ret = ERR_ABRT;
@@ -479,9 +497,11 @@ static err_t httpc_altcp_recv_cb(void *arg, struct altcp_pcb *conn, struct pbuf 
 
         // printing progress
         if (http_content_len > 0) {
-            AT_TRACE("Progress: %.1f%%\r", (http_received_len * 100.0) / http_content_len);
+            uint32_t progress_int = (http_received_len * 100) / http_content_len;
+            uint32_t progress_frac = ((http_received_len * 1000) / http_content_len) % 10;
+            AT_TRACE("Progress: %u.%u%%\r", progress_int, progress_frac);
         } else {
-            // Content-Length 未知，只显示已接收字节数
+            // Content-Length Unknown, only the number of received bytes is displayed
             AT_TRACE("Received: %u bytes\r", http_received_len);
         }
 
@@ -537,7 +557,9 @@ static int httpc_create_request_content(httpc_req_info_t *req_info, char *buffer
     }
 
     if (strstr(buffer, "Connection:") == NULL)
-        offset += co_snprintf(buffer + offset, buffer_size - offset, "Connection: Close\r\n" "\r\n");
+        offset += co_snprintf(buffer + offset, buffer_size - offset, "Connection: Close\r\n");
+
+    offset += co_snprintf(buffer + offset, buffer_size - offset, "\r\n");  // always write the blank line to end HTTP headers
 
     if (req_info->method == POST)
         offset += co_snprintf(buffer + offset, buffer_size - offset, "%s", req_info->data);
@@ -583,6 +605,11 @@ static int httpc_connection_init(httpc_connection_t *settings, httpc_req_info_t 
     req_str_len = httpc_create_request_content(req_info, buffer, req_info->tx_size);
 
     settings->req_buffer = (uint8_t *)sys_malloc(req_str_len + 1);
+    if (settings->req_buffer == NULL) {
+        AT_TRACE("sys_malloc req_buffer fail!\r\n");
+        sys_mfree(buffer);
+        return -1;
+    }
     strcpy((char *)settings->req_buffer, buffer);
 
     sys_mfree(buffer);

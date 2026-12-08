@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -92,13 +92,18 @@ void cip_info_init(void)
 
     cip_task_terminate = 0;
 
+#ifdef CONFIG_ATCMD_SPI
+    /* Free existing mutex before zeroing the structure to avoid resource leak */
+    if (cip_info.list_lock != NULL) {
+        sys_mutex_free(&cip_info.list_lock);
+    }
+#endif
+
     sys_memset(&cip_info, 0, sizeof(cip_info));
 
 #ifdef CONFIG_ATCMD_SPI
-    if (cip_info.list_lock == NULL) {
-        list_init(&cip_info.recv_data_list);
-        sys_mutex_init(&cip_info.list_lock);
-    }
+    list_init(&cip_info.recv_data_list);
+    sys_mutex_init(&cip_info.list_lock);
 #endif
 
     cip_info.trans_intvl = CIP_TRANSFER_INTERVAL_DEFAULT; //ms
@@ -123,6 +128,21 @@ static int cip_info_cli_alloc(void)
         return -1;
     }
     for (i = 0; i < MAX_CLIENT_NUM; i++) {
+        if (cip_info.cli[i].fd < 0)
+            return i;
+    }
+    return -1;
+}
+
+/* Allocate slot from high end (MAX-1 downward) — for server-accepted connections.
+ * This avoids colliding with user-specified low con_id values. */
+static int cip_info_cli_alloc_server(void)
+{
+    int i;
+    if (cip_info.cli_num >= MAX_CLIENT_NUM) {
+        return -1;
+    }
+    for (i = MAX_CLIENT_NUM - 1; i >= 0; i--) {
         if (cip_info.cli[i].fd < 0)
             return i;
     }
@@ -160,10 +180,18 @@ static int cip_info_cli_store(int con_id, int fd, char *type, uint8_t role,
     int idx = -1;
 
     if (con_id < 0) {
-        idx = cip_info_cli_alloc();
+        /* Server-accepted connections allocate from the top to avoid
+         * conflicting with user-specified low con_id values (0, 1, ...). */
+        if (role == CIP_ROLE_SERVER)
+            idx = cip_info_cli_alloc_server();
+        else
+            idx = cip_info_cli_alloc();
     } else {
         if (cip_info_cli_is_free(con_id)) {
             idx = con_id;
+        } else {
+            AT_TRACE("connection ID %d already in use.\r\n", con_id);
+            return -1;
         }
     }
 
@@ -438,6 +466,7 @@ static int at_tcp_send(int fd, uint32_t tx_len)
     send_data.sock_fd = fd;
     send_data.send_data_addr = (uint32_t)tx_buf;
     send_data.send_data_len = tx_len;
+    send_data.free_after_send = 1;
 
 Retry:
     if (local_sock_send < 0) {
@@ -456,6 +485,13 @@ Retry:
         }
         sys_mfree(tx_buf);
         AT_TRACE("local socket send tcp fail. %d, local_sock_send:%d!\r\n", errno, local_sock_send);
+        return -2;
+    }
+
+    /* if task exited after sendto succeeded, tx_buf will never be freed */
+    if (cip_task_started == 0) {
+        AT_TRACE("!!!TOCTOU_TCP: task exited after sendto, freeing tx_buf\r\n");
+        sys_mfree(tx_buf);
         return -2;
     }
 
@@ -573,6 +609,7 @@ static int at_passth_send_data(int fd, uint8_t flush, uint8_t type, uint8_t buf_
             send_data_tcp.sock_fd = fd;
             send_data_tcp.send_data_addr = (uint32_t)start_addr;
             send_data_tcp.send_data_len = sent_cnt;
+            send_data_tcp.free_after_send = 0;
             send_data = (void *)&send_data_tcp;
             size = sizeof(send_data_tcp);
         } else {
@@ -580,6 +617,7 @@ static int at_passth_send_data(int fd, uint8_t flush, uint8_t type, uint8_t buf_
             send_data_udp.sock_fd = fd;
             send_data_udp.send_data_addr = (uint32_t)start_addr;
             send_data_udp.send_data_len = sent_cnt;
+            send_data_udp.free_after_send = 0;
             sys_memcpy(&(send_data_udp.to), &saddr, sizeof(struct sockaddr_in));
             send_data_udp.tolen = sizeof(struct sockaddr_in);
             send_data = (void *)&send_data_udp;
@@ -670,82 +708,6 @@ static int at_hw_passth_send(int fd, uint8_t type)
             passth_timeout, 0, at_tx_passth_timeout_cb, NULL);
     }
 
-#ifndef SUPER_UART_DMA_RX
-    at_hw_dma_receive_config();
-
-    at_hw_dma_receive_start((uint32_t)(passth_tx_buf[0]->buf), (uint32_t)(passth_tx_buf[1]->buf), passth_tx_buf[0]->size);
-
-    uart_irq_callback_unregister(at_uart_conf.usart_periph);
-    uart_irq_callback_register(at_uart_conf.usart_periph, at_uart_rx_idle_irq_hdl);
-
-    while (RESET == usart_flag_get(at_uart_conf.usart_periph, USART_FLAG_IDLE)) {
-    }
-    usart_flag_clear(at_uart_conf.usart_periph, USART_FLAG_IDLE);
-    usart_interrupt_enable(at_uart_conf.usart_periph, USART_INT_IDLE);
-
-    dma_rx_ftf_cnt = 0;
-    uart_rx_idle_flag = 0;
-
-    while (cip_passth_info.terminate_send_passth != 1) {
-        ret = sys_sema_down(&at_hw_dma_sema, 1); // wait 1ms
-        if (ret == OS_OK) {
-            buf_idx = dma_rx_ftf_cnt % 2;
-            dma_rx_ftf_cnt++;
-            passth_tx_buf[buf_idx]->writeptr = passth_tx_buf[buf_idx]->size;
-            // AT_TRACE("MAX, b:%u, w:%d, r:%d\r\n", buf_idx, passth_tx_buf[buf_idx]->writeptr, passth_tx_buf[buf_idx]->readptr);
-            if (passth_tx_buf[buf_idx]->writeptr > passth_tx_buf[buf_idx]->readptr) {
-                at_passth_send_data(fd, 1, type, buf_idx);
-            }
-            passth_tx_buf[buf_idx]->writeptr = 0;
-            passth_tx_buf[buf_idx]->readptr = 0;
-            continue;
-        }
-
-        if (cip_passth_info.at_tx_passth_timeout == 1) {
-            buf_idx = last_buf_idx;
-            if (buf_idx != (dma_rx_ftf_cnt % 2)) {
-                cip_passth_info.at_tx_passth_timeout = 0;
-                continue;
-            }
-            passth_tx_buf[buf_idx]->writeptr = last_dma_received_num;
-            // AT_TRACE("Timeout, b:%u, w:%u, r:%u, c=%u\r\n", buf_idx, passth_tx_buf[buf_idx]->writeptr, passth_tx_buf[buf_idx]->readptr, last_dma_received_num);
-            if (passth_tx_buf[buf_idx]->writeptr > passth_tx_buf[buf_idx]->readptr) {
-                at_passth_send_data(fd, 1, type, buf_idx);
-            }
-            cip_passth_info.at_tx_passth_timeout = 0;
-            continue;
-        }
-
-        if (1 == uart_rx_idle_flag) {
-            buf_idx = dma_rx_ftf_cnt % 2;
-            passth_tx_buf[buf_idx]->writeptr = cur_dma_received_num;
-            last_buf_idx = buf_idx;
-            last_dma_received_num = cur_dma_received_num;
-
-            if (cip_info.trans_intvl == 0) {
-                // AT_TRACE("Receive, b:%u, w:%u, r:%u, c=%u\r\n", buf_idx, passth_tx_buf[buf_idx]->writeptr, passth_tx_buf[buf_idx]->readptr, cur_dma_received_num);
-                at_passth_send_data(fd, 1, type, buf_idx);
-            } else {
-                // AT_TRACE("Wait, b:%u, w:%u, r:%u\r\n", buf_idx, passth_tx_buf[buf_idx]->writeptr, passth_tx_buf[buf_idx]->readptr);
-                if ((passth_tx_buf[buf_idx]->writeptr - passth_tx_buf[buf_idx]->readptr) >= PASSTH_START_TRANSFER_LEN) {
-                    at_passth_send_data(fd, 0, type, buf_idx);
-                } else {
-                    if (sys_timer_pending(&(cip_passth_info.passth_timer)) == 0) {
-                        sys_timer_start(&(cip_passth_info.passth_timer), 0);
-                    }
-                }
-            }
-            uart_rx_idle_flag = 0;
-        }
-    }
-
-//    AT_TRACE("PassThrough mode exit...\r\n");
-    at_hw_dma_receive_stop();
-    usart_interrupt_disable(at_uart_conf.usart_periph, USART_INT_IDLE);
-    uart_irq_callback_unregister(at_uart_conf.usart_periph);
-    uart_irq_callback_register(at_uart_conf.usart_periph, at_uart_rx_irq_hdl);
-    at_hw_irq_receive_config();
-#else
     dma_rx_ftf_cnt = 0;
     uart_rx_idle_flag = 0;
     passth_tx_buf[0]->readptr = 0;
@@ -764,7 +726,7 @@ static int at_hw_passth_send(int fd, uint8_t type)
         }
     }
     at_hw_dma_receive_stop();
-#endif
+
     cip_passth_info_deinit();
     return 0;
 }
@@ -990,11 +952,16 @@ Exit:
 static int at_udp_send(int fd, uint32_t tx_len, char *srv_ip, uint16_t srv_port)
 {
     char *tx_buf = NULL;
-//    char ch;
     int cnt = 0;
     int retry_cnt = 10;
     struct sockaddr_in saddr;
     struct at_local_udp_send send_data;
+
+    /* pre-DMA check, consistent with at_tcp_send */
+    if (local_sock_send < 0 || cip_task_started == 0) {
+        AT_TRACE("!!!ERR: local_sock=%d, task_started=%d\r\n", local_sock_send, cip_task_started);
+        return -1;
+    }
 
     tx_buf = sys_zalloc(tx_len);
     if (NULL == tx_buf) {
@@ -1023,10 +990,19 @@ static int at_udp_send(int fd, uint32_t tx_len, char *srv_ip, uint16_t srv_port)
 #else
     // Block here to wait dma receive done
     at_hw_dma_receive((uint32_t)tx_buf, tx_len);
+
+    /* post-DMA check — task may have exited during blocking DMA */
+    if (local_sock_send < 0 || cip_task_started == 0) {
+        AT_TRACE("!!!ERR_AFTER_DMA: local_sock=%d, task_started=%d\r\n", local_sock_send, cip_task_started);
+        sys_mfree(tx_buf);
+        return -2;
+    }
+
     send_data.event_id = AT_LOCAL_UDP_SEND_EVENT;
     send_data.sock_fd = fd;
     send_data.send_data_addr = (uint32_t)tx_buf;
     send_data.send_data_len = tx_len;
+    send_data.free_after_send = 1;
 
     // debug_print_dump_data("TX:", (char *)tx_buf, tx_len);
 #endif
@@ -1049,11 +1025,16 @@ Retry:
         }
         sys_mfree(tx_buf);
         AT_TRACE("local socket send udp fail. %d!\r\n", errno);
-        AT_RSP_START(20);
-        AT_RSP("SEND FAIL\r\n");
-        AT_RSP_IMMEDIATE();
-        AT_RSP_FREE();
+        return cnt;
     }
+
+    /* if task exited after sendto succeeded, tx_buf will never be freed */
+    if (cip_task_started == 0) {
+        AT_TRACE("!!!TOCTOU_UDP: task exited after sendto, freeing tx_buf\r\n");
+        sys_mfree(tx_buf);
+        return -2;
+    }
+
     return cnt;
 }
 
@@ -1183,6 +1164,7 @@ static void at_spi_recv_data_process(int fd, uint8_t *rx_buf, int recv_sz)
     int wait_count = 0;
 #define MAX_WAIT_COUNT 100
 #define WAIT_INTERVAL_MS 50
+
     if (fd < 0 || cip_task_started != 1) {
         AT_TRACE("fd less than 0, or cip_recv task not started\r\n");
         return;
@@ -1476,13 +1458,13 @@ static void cip_recv_task(void *param)
                     /* Limited retry mechanism to prevent infinite blocking */
                     int tcp_retry_count = 0;
                     #define MAX_RETRIES 60 /* Maximum retry attempts */
-
 TCP_RETRY_SEND:
                     send_cnt = send(send_data_local->sock_fd, (void *)(send_data_local->send_data_addr),
                                     send_data_local->send_data_len, MSG_DONTWAIT);
                     if (send_cnt <= 0) {
-                        AT_TRACE("send data error. %d!\r\n", errno);
-                        if ((errno == EAGAIN || errno == ENOMEM) && tcp_retry_count < MAX_RETRIES) {
+                        int send_errno = errno; /* Save errno before any other calls clobber it */
+                        AT_TRACE("send data error. %d!\r\n", send_errno);
+                        if ((send_errno == EAGAIN || send_errno == ENOMEM) && tcp_retry_count < MAX_RETRIES) {
                             tcp_retry_count++;
                             sys_ms_sleep(50);
                             goto TCP_RETRY_SEND;
@@ -1491,13 +1473,14 @@ TCP_RETRY_SEND:
                         if (tcp_retry_count >= MAX_RETRIES) {
                             AT_TRACE("send retry exhausted after %d attempts\r\n", tcp_retry_count);
                         }
-                        /* CRITICAL FIX: Free tx_buf first to prevent memory leak */
-                        sys_mfree((void *)(send_data_local->send_data_addr));
+                        /* Free tx_buf first to prevent memory leak */
+                        if (send_data_local->free_after_send)
+                            sys_mfree((void *)(send_data_local->send_data_addr));
                         send_data_local->send_data_addr = 0;
 
                         /* Note: Don't close connection for temporary send failures (EAGAIN/ENOMEM)
                          * Connection may still be usable. Only close for fatal errors. */
-                        if (errno != EAGAIN && errno != ENOMEM) {
+                        if (send_errno != EAGAIN && send_errno != ENOMEM) {
                             int idx = cip_info_cli_find(send_data_local->sock_fd);
                             if ((idx != -1) && (cip_info.cli[idx].role == CIP_ROLE_CLIENT)) {
                                 AT_TRACE("close tcp client. %d!\r\n", send_data_local->sock_fd);
@@ -1525,14 +1508,11 @@ TCP_RETRY_SEND:
                             AT_RSP_OK();
                         }
                     }
-#ifndef CONFIG_ATCMD_SPI
-                    if (cip_info.trans_mode != CIP_TRANS_MODE_PASSTHROUGH)
-#endif
-                    {
-                        /* Only free if not already freed in error path */
-                        if (send_data_local->send_data_addr != 0) {
+                    /* Free tx_buf if not already freed in error path (works in all modes) */
+                    if (send_data_local->send_data_addr != 0) {
+                        if (send_data_local->free_after_send)
                             sys_mfree((void *)(send_data_local->send_data_addr));
-                        }
+                        send_data_local->send_data_addr = 0;
                     }
                 } else if (*((uint16_t *)local_recv_buf) == AT_LOCAL_UDP_SEND_EVENT) {
                     struct at_local_udp_send *send_data_local = (struct at_local_udp_send *)local_recv_buf;
@@ -1543,7 +1523,8 @@ UDP_RETRY_SEND:
                                         0, (struct sockaddr *)&(send_data_local->to), send_data_local->tolen);
                     if (send_cnt <= 0) {
                         AT_TRACE("send data error. %d!\r\n", errno);
-                        if ((errno == EAGAIN || errno == ENOMEM) && udp_retry_count < MAX_RETRIES) {
+                        int send_errno = errno; /* Save errno before any other calls clobber it */
+                        if ((send_errno == EAGAIN || send_errno == ENOMEM) && udp_retry_count < MAX_RETRIES) {
                             udp_retry_count++;
                             goto UDP_RETRY_SEND;
                         }
@@ -1551,11 +1532,12 @@ UDP_RETRY_SEND:
                             AT_TRACE("send retry exhausted after %d attempts\r\n", udp_retry_count);
                         }
                         /* CRITICAL FIX: Free tx_buf first to prevent memory leak */
-                        sys_mfree((void *)(send_data_local->send_data_addr));
+                        if (send_data_local->free_after_send)
+                            sys_mfree((void *)(send_data_local->send_data_addr));
                         send_data_local->send_data_addr = 0;
 
                         /* Don't close connection for temporary send failures */
-                        if (errno != EAGAIN && errno != ENOMEM) {
+                        if (send_errno != EAGAIN && send_errno != ENOMEM) {
                             int idx = cip_info_cli_find(send_data_local->sock_fd);
                             if (idx != -1) {
                                 AT_TRACE("close udp client. %d!\r\n", send_data_local->sock_fd);
@@ -1583,14 +1565,11 @@ UDP_RETRY_SEND:
                             AT_RSP_OK();
                         }
                     }
-#ifndef CONFIG_ATCMD_SPI
-                    if (cip_info.trans_mode != CIP_TRANS_MODE_PASSTHROUGH)
-#endif
-                    {
-                        /* Only free if not already freed in error path */
-                        if (send_data_local->send_data_addr != 0) {
+                    /* Free tx_buf if not already freed in error path (works in all modes) */
+                    if (send_data_local->send_data_addr != 0) {
+                        if (send_data_local->free_after_send)
                             sys_mfree((void *)(send_data_local->send_data_addr));
-                        }
+                        send_data_local->send_data_addr = 0;
                     }
                 } else {
                     AT_TRACE("Invalid local event.\r\n");
@@ -1688,21 +1667,6 @@ UDP_RETRY_SEND:
                 }
             }
         }
-
-#ifdef CONFIG_ATCMD_SPI
-            sys_enter_critical();
-            /* CRITICAL FIX: Don't trigger handshake if just sent TX response (within 50ms)
-             * to avoid double-trigger that confuses Master causing tx:1/2069 error.
-             * The spi_manager tracks state: if recently TX'd (AT_ACK/Data_ACK),
-             * Master is still reading that TX data - don't interrupt with new handshake! */
-            if (!list_is_empty(&cip_info.recv_data_list) && at_spi_hw_is_idle()
-                && cip_info.triger_count == 0 && spi_manager.stat == SPI_Slave_AT_Recv) {
-                /* Only trigger if we're in stable AT_Recv state, not just after TX */
-                    spi_handshake_rising_trigger();
-                    cip_info.triger_count ++;
-            }
-            sys_exit_critical();
-#endif
 
         if ((cip_info_valid_fd_cnt_get() == 0) && cip_info.local_srv_fd < 0
             && cip_info.tcp_udp_start_process_num == 0) {
@@ -1876,8 +1840,7 @@ void at_cip_start(int argc, char **argv)
 
     if (argc == 1) {
         goto Error;
-    }
-    if (argc == 2) {
+    } else if (argc == 2) {
         if (argv[1][0] == AT_QUESTION) {
             goto Usage;
         } else {
@@ -1952,7 +1915,7 @@ Error:
     AT_RSP_ERR();
     return;
 Usage:
-    AT_RSP("+CIPSTART=[<con_id>,]<type:TCP or UDP>,<remote ip>,<remote port>[,udp local port][,tcp keep alive]\r\n");
+    AT_RSP("+CIPSTART=[<con_id>,]<type:TCP or UDP>,<remote ip>,<remote port>[,udp local port],<,tcp keep alive>\r\n");
     AT_RSP_OK();
     return;
 }
@@ -1992,13 +1955,13 @@ void at_cip_send(int argc, char **argv)
             type = cip_info.cli[0].type;
             if (type == CIP_TYPE_TCP) {
                 if (at_tcp_send(fd, tx_len) <= 0) {
-                    goto Error;
+                    goto SendFail;
                 }
             } else if (type == CIP_TYPE_UDP) {
                 remote_ip = inet_ntoa(cip_info.cli[0].remote_ip);
                 remote_port = cip_info.cli[0].remote_port;
                 if (at_udp_send(fd, tx_len, remote_ip, remote_port) <= 0) {
-                    goto Error;
+                    goto SendFail;
                 }
             }
             AT_RSP_FREE();
@@ -2024,12 +1987,12 @@ void at_cip_send(int argc, char **argv)
         if (type == CIP_TYPE_TCP) {
             ret = at_tcp_send(fd, tx_len);
             if (ret <= 0)
-                goto Error;
+                goto SendFail;
         } else if (type == CIP_TYPE_UDP) {
             remote_ip = inet_ntoa(cip_info.cli[idx].remote_ip);
             remote_port = cip_info.cli[idx].remote_port;
             if (at_udp_send(fd, tx_len, remote_ip, remote_port) <= 0) {
-                goto Error;
+                goto SendFail;
             }
         } else {
             AT_TRACE("type error\r\n");
@@ -2077,10 +2040,10 @@ void at_cip_send(int argc, char **argv)
         if (type == CIP_TYPE_TCP) {
             ret = at_tcp_send(fd, tx_len);
             if (ret <= 0)
-                goto Error;
+                goto SendFail;
         } else if (type == CIP_TYPE_UDP) {
             if (at_udp_send(fd, tx_len, remote_ip, remote_port) <= 0) {
-                goto Error;
+                goto SendFail;
             }
         }
 
@@ -2121,6 +2084,8 @@ void at_cip_send(int argc, char **argv)
     AT_RSP_OK();
     return;
 
+SendFail:
+    AT_RSP("SEND FAIL\r\n");
 Error:
 #ifdef CONFIG_ATCMD_SPI
     if (spi_manager.stat == SPI_Slave_Data_Recv || spi_manager.stat == SPI_Slave_Data_ACK
@@ -2277,6 +2242,7 @@ void at_cip_recvdata(int argc, char **argv)
                                     AT_TRACE("data_remain malloc failed, len:%d\r\n", (p_item->data_len - recv_len));
                                     sys_mfree(p_item->data); // when malloc fail, drop this data
                                     sys_mfree(p_item);
+                                    sys_mutex_put(&cip_info.list_lock);
                                     goto Error;
                                 }
                                 sys_memcpy(data_remain, (p_item->data + recv_len), (p_item->data_len - recv_len));
@@ -3259,7 +3225,7 @@ void at_ws_head(int argc, char **argv)
 {
     uint16_t req_header_len;
     int i;
-    char *endptr = NULL, *header_buf = NULL;
+    char *endptr = NULL, *header_buf = NULL, *new_header = NULL, *new_all_headers_buf = NULL;
 
     AT_RSP_START(768);
     if (argc == 1) {
@@ -3299,7 +3265,7 @@ void at_ws_head(int argc, char **argv)
             } else {
                 AT_RSP_DIRECT("OK\r\n", 4);
                 AT_RSP_DIRECT(">\r\n", 3);
-                header_buf = sys_malloc(req_header_len);
+                header_buf = sys_malloc(req_header_len + 1);
                 if (NULL == header_buf) {
                     AT_TRACE("Allocate header buffer failed (len = %u).\r\n", req_header_len);
                     goto Error;
@@ -3307,25 +3273,27 @@ void at_ws_head(int argc, char **argv)
 
                 // Block here to wait dma receive done
                 at_hw_dma_receive((uint32_t)header_buf, req_header_len);
+                header_buf[req_header_len] = '\0';
                 if (strchr(header_buf, ':') == NULL) {
                     AT_TRACE("Invalid header format.\r\n");
-                    sys_mfree(header_buf);
                     goto Error;
                 }
 
                 int updated = 0;
                 for (i = 0; i < req_header_info.header_cnt; i++) {
                     if (compare_headers_key((const char *)header_buf, (const char *)req_header_info.header[i])) {
-                        sys_mfree(req_header_info.header[i]);
-                        req_header_info.all_headers_len -= req_header_info.header_len[i];
-                        req_header_info.header[i] = (char *)sys_malloc(req_header_len + 1);
-                        if (req_header_info.header[i] == NULL) {
+                        new_header = (char *)sys_malloc(req_header_len + 1);
+                        if (new_header == NULL) {
                             AT_TRACE("Allocate request header buffer failed (len = %u).\r\n", req_header_len);
-                            sys_mfree(header_buf);
                             goto Error;
                         }
-                        sys_memcpy(req_header_info.header[i], header_buf, req_header_len);
-                        req_header_info.header[i][req_header_len] = '\0';
+                        sys_memcpy(new_header, header_buf, req_header_len);
+                        new_header[req_header_len] = '\0';
+
+                        sys_mfree(req_header_info.header[i]);
+                        req_header_info.all_headers_len -= req_header_info.header_len[i];
+                        req_header_info.header[i] = new_header;
+                        new_header = NULL;
                         req_header_info.header_len[i] = req_header_len;
                         updated = 1;
                         break;
@@ -3334,41 +3302,44 @@ void at_ws_head(int argc, char **argv)
                 if (updated == 0) {
                     if (req_header_info.header_cnt >= WS_MAX_REQ_HEADER_NUM) {
                         AT_TRACE("Header storage full\r\n");
-                        sys_mfree(header_buf);
                         goto Error;
                     } else {
-                        req_header_info.header[req_header_info.header_cnt] = (char *)sys_malloc(req_header_len + 1);
-                        if (req_header_info.header[req_header_info.header_cnt] == NULL) {
+                        new_header = (char *)sys_malloc(req_header_len + 1);
+                        if (new_header == NULL) {
                             AT_TRACE("Allocate request header buffer failed (len = %u).\r\n", req_header_len);
-                            sys_mfree(header_buf);
                             goto Error;
                         }
-                        sys_memcpy(req_header_info.header[req_header_info.header_cnt], header_buf, req_header_len);
-                        req_header_info.header[req_header_info.header_cnt][req_header_len] = '\0';
+                        sys_memcpy(new_header, header_buf, req_header_len);
+                        new_header[req_header_len] = '\0';
+                        req_header_info.header[req_header_info.header_cnt] = new_header;
+                        new_header = NULL;
                         req_header_info.header_len[req_header_info.header_cnt] = req_header_len;
                         req_header_info.header_cnt++;
                     }
                 }
                 req_header_info.all_headers_len += req_header_len;
                 sys_mfree(header_buf);
-                if (all_headers_buf != NULL) {
-                    sys_mfree(all_headers_buf);
-                }
+                header_buf = NULL;
                 uint32_t all_headers_buf_len = req_header_info.all_headers_len + req_header_info.header_cnt * 2 + 1;
-                all_headers_buf = (char *)sys_malloc(all_headers_buf_len);
-                if (all_headers_buf == NULL) {
+                new_all_headers_buf = (char *)sys_malloc(all_headers_buf_len);
+                if (new_all_headers_buf == NULL) {
                     AT_TRACE("Allocate all headers buffer failed (len = %u).\r\n", all_headers_buf_len);
                     goto Error;
                 }
                 int len = 0, r = 0;
                 for (i = 0; i < req_header_info.header_cnt; i++) {
                     if (req_header_info.header[i] != NULL) {
-                        r = snprintf((char *)all_headers_buf + len, all_headers_buf_len - len, "%s", req_header_info.header[i]);
+                        r = snprintf((char *)new_all_headers_buf + len, all_headers_buf_len - len, "%s", req_header_info.header[i]);
                         len += r;
-                        r = snprintf((char *)all_headers_buf + len, all_headers_buf_len - len, "\r\n");
+                        r = snprintf((char *)new_all_headers_buf + len, all_headers_buf_len - len, "\r\n");
                         len += r;
                     }
                 }
+                if (all_headers_buf != NULL) {
+                    sys_mfree(all_headers_buf);
+                }
+                all_headers_buf = new_all_headers_buf;
+                new_all_headers_buf = NULL;
                 all_headers_buf[len] = '\0';
             }
         }
@@ -3380,6 +3351,15 @@ void at_ws_head(int argc, char **argv)
     return;
 
 Error:
+    if (new_all_headers_buf != NULL) {
+        sys_mfree(new_all_headers_buf);
+    }
+    if (new_header != NULL) {
+        sys_mfree(new_header);
+    }
+    if (header_buf != NULL) {
+        sys_mfree(header_buf);
+    }
     AT_RSP_ERR();
     return;
 Usage:
@@ -3669,3 +3649,169 @@ Usage:
     return;
 }
 #endif
+
+#ifdef CONFIG_OTA_DEMO_SUPPORT
+#include "ota_demo.h"
+#endif
+
+/*!
+    \brief      AT+USEROTA command - upgrade firmware from specified URL (HTTP/HTTPS)
+    \param[in]  argc: number of parameters
+    \param[in]  argv: the pointer to the array that holds the parameters
+    \param[out] none
+    \retval     none
+
+    Examples:
+        AT+USEROTA="http://192.168.1.100/firmware.bin"
+
+        AT+USEROTA="https://192.168.1.100/firmware.bin"
+*/
+void at_user_ota(int argc, char **argv)
+{
+    char *url_buf = NULL;
+    char *server_addr = NULL;
+    char *image_path = NULL;
+    char *port_str = NULL;
+    int ret;
+    int use_ssl = 0;  // 0=HTTP, 1=HTTPS
+
+    AT_RSP_START(256);
+
+    if (argc == 1) {
+        if (argv[0][strlen(argv[0]) - 1] == AT_QUESTION) {
+            goto Usage;
+        } else {
+            goto Error;
+        }
+    } else if (argc == 2) {
+        if (argv[1][0] == AT_QUESTION) {
+            goto Usage;
+        }
+
+        /* Parse URL from quoted string parameter */
+        url_buf = at_string_parse(argv[1]);
+        if (url_buf == NULL) {
+            AT_TRACE("Invalid URL parameter\r\n");
+            goto Error;
+        }
+        AT_TRACE("Received URL: %s\r\n", url_buf);
+
+        /* Parse URL: http://server:port/path or https://server:port/path */
+        char *url_start = NULL;
+
+        if (strncmp(url_buf, "https://", 8) == 0) {
+            use_ssl = 1;
+            url_start = url_buf + 8;
+            AT_TRACE("Protocol: HTTPS\r\n");
+        } else if (strncmp(url_buf, "http://", 7) == 0) {
+            use_ssl = 0;
+            url_start = url_buf + 7;
+            AT_TRACE("Protocol: HTTP\r\n");
+        } else {
+            AT_TRACE("Invalid URL: must start with http:// or https://\r\n");
+            goto Error;
+        }
+
+        char *path_start = strchr(url_start, '/');
+
+        if (path_start == NULL) {
+            AT_TRACE("Invalid URL format: missing path\r\n");
+            AT_RSP_ERR();
+            return;
+        }
+
+        /* Extract image path */
+        image_path = sys_zalloc(strlen(path_start) + 1);
+        if (image_path == NULL) {
+            AT_RSP_ERR();
+            return;
+        }
+        strcpy(image_path, path_start);
+
+        /* Remove trailing \r and \n characters */
+        int len = strlen(image_path);
+        while (len > 0 && (image_path[len - 1] == '\r' || image_path[len - 1] == '\n')) {
+            image_path[--len] = '\0';
+        }
+
+        /* Extract server address (and possibly port) */
+        *path_start = '\0';
+
+        /* Check if port is specified */
+        port_str = strchr(url_start, ':');
+        if (port_str != NULL) {
+            *port_str = '\0';  /* Separate server and port */
+            port_str++;        /* Skip ':' */
+        } else {
+            /* Use default port if not specified */
+            port_str = use_ssl ? "443" : "80";
+        }
+
+        server_addr = sys_zalloc(strlen(url_start) + strlen(port_str) + 2);
+        if (server_addr == NULL) {
+            sys_mfree(image_path);
+            AT_RSP_ERR();
+            return;
+        }
+
+        // sprintf(server_addr, "%s:%s", url_start, port_str);
+        sprintf(server_addr, "%s", url_start);
+
+        AT_TRACE("Protocol: %s, Server: %s, Image: %s\r\n",
+                 use_ssl ? "HTTPS" : "HTTP", server_addr, image_path);
+
+#ifdef CONFIG_OTA_DEMO_SUPPORT
+        /* Initialize OTA configuration with SSL mode */
+        ret = ota_demo_cfg_init(server_addr, image_path, use_ssl);
+        if (ret != 0) {
+            AT_TRACE("OTA configuration failed: %d\r\n", ret);
+            sys_mfree(server_addr);
+            sys_mfree(image_path);
+            AT_RSP_ERR();
+            return;
+        }
+
+        /* Clean up temporary buffers */
+        sys_mfree(server_addr);
+        sys_mfree(image_path);
+
+        /* Start OTA process */
+        AT_TRACE("Starting %s OTA upgrade...\r\n", use_ssl ? "HTTPS" : "HTTP");
+
+        /* Start OTA upgrade */
+        ret = ota_demo_start();
+
+        if (ret != 0) {
+            AT_TRACE("OTA upgrade failed: %d\r\n", ret);
+            goto Error;
+        } else {
+            AT_TRACE("OTA SUCCESS! Device will reboot...\r\n");
+        }
+
+        AT_RSP_OK();
+        return;
+#else
+        /* CONFIG_OTA_DEMO_SUPPORT is not enabled */
+        AT_TRACE("ERROR: CONFIG_OTA_DEMO_SUPPORT is not enabled\r\n");
+        AT_TRACE("Please enable CONFIG_OTA_DEMO_SUPPORT in app_cfg.h to use OTA function\r\n");
+
+        sys_mfree(server_addr);
+        sys_mfree(image_path);
+        AT_RSP_ERR();
+        return;
+#endif /* CONFIG_OTA_DEMO_SUPPORT */
+    } else {
+        goto Error;
+    }
+    return;
+
+Error:
+    AT_RSP_ERR();
+    return;
+
+Usage:
+    AT_RSP("Usage:\r\n");
+    AT_RSP("    +USEROTA=<\"url\">\r\n");
+    AT_RSP_OK();
+    return;
+}

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -180,6 +180,7 @@ int atcmd_init(void);
 void atcmd_deinit(void);
 int at_print(const char *format, ...);
 void at_uart_rx_dma_irq_hdl(uint32_t dma_channel);
+void at_uart_tx_dma_irq_hdl(uint32_t dma_channel);
 int atcmd_ble_init(void);
 int atcmd_ble_deinit(void);
 uint32_t at_dma_get_cur_received_num(uint32_t size);

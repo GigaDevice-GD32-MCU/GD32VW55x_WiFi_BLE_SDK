@@ -2,7 +2,7 @@
 #
 # Copyright 2017 Linaro Limited
 # Copyright (c) 2018-2019, Arm Limited.
-# Copyright (c) 2024, GigaDevice Semiconductor Inc.
+# Copyright (c) 2026, GigaDevice Semiconductor Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.

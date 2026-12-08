@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -513,13 +513,13 @@ static void cmn_cmd_exec(struct cmd_msg *msg)
     uint8_t idx;
 
     command = sys_malloc(msg->len);
-    uart_cmd_rx_handle_done((cyclic_buf_t *)msg->data, (uint8_t *)command, &msg->len);
-
     if (command == NULL)
     {
         app_print("No buffer alloc for cmd ! \r\n");
         return;
     }
+
+    uart_cmd_rx_handle_done((cyclic_buf_t *)msg->data, (uint8_t *)command, &msg->len);
 
     param = cmd_param_separate(command, msg->len);
 

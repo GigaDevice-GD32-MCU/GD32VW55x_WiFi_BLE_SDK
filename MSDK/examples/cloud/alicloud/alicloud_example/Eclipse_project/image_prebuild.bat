@@ -3,7 +3,7 @@
 ::
 ::     \version 2023-07-20, V1.0.0, firmware for GD32VW55x
 ::
-::     Copyright (c) 2023, GigaDevice Semiconductor Inc.
+::     Copyright (c) 2026, GigaDevice Semiconductor Inc.
 ::
 ::     Redistribution and use in source and binary forms, with or without modification,
 :: are permitted provided that the following conditions are met:
@@ -90,7 +90,8 @@ echo /* Do not change the content here, it's auto generated */ > %MSDK_DIR%\app\
 REM build date
 echo #define SDK_BUILD_DATE "%DATE:~-10% %TIME:~0,-3%" >> %MSDK_DIR%\app\_build_date.h
 
-xcopy %MSDK_DIR%\..\ROM-EXPORT\mbedtls-2.17.0-rom\include\mbedtls %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\mbedtls /y /s /h
+if not exist %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\mbedtls mkdir %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\mbedtls
+xcopy %MSDK_DIR%\..\ROM-EXPORT\mbedtls-2.17.0-rom\include\mbedtls %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\mbedtls /y /s /h /i
 copy %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\config.h %MSDK_DIR%\examples\cloud\alicloud\alicloud_example\include\mbedtls\config.h
 goto end
 

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -78,11 +78,11 @@ OF SUCH DAMAGE.
 
 /***************  SW  *********************/
 #ifdef CONFIG_OWE
-struct crypto_ecdh * crypto_ecdh_init(int group);
+struct crypto_ecdh *crypto_ecdh_init(int group);
 void crypto_ecdh_deinit(struct crypto_ecdh *ecdh);
-uint8_t *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y, size_t *pub_len);
-uint8_t * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
-                                const uint8_t *key, size_t len, size_t *srec_len);
+struct wpabuf *crypto_ecdh_get_pubkey(struct crypto_ecdh *ecdh, int inc_y);
+struct wpabuf *crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
+                                        const uint8_t *key, size_t len);
 #endif
 
 enum crypto_cipher_alg {

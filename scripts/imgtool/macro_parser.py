@@ -2,7 +2,7 @@
 #
 # -----------------------------------------------------------------------------
 # Copyright (c) 2019, Arm Limited. All rights reserved.
-# Copyright (c) 2024, GigaDevice Semiconductor Inc.
+# Copyright (c) 2026, GigaDevice Semiconductor Inc.
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #

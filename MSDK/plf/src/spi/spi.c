@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -127,6 +127,7 @@ static void spi_slave_pin_config(void)
 {
     rcu_periph_clock_enable(RCU_GPIOA);
     rcu_periph_clock_enable(RCU_SPI);
+    rcu_periph_clock_enable(RCU_DMA);
 
 #ifndef CONFIG_SPI_3_WIRED
     /* SPI GPIO config:MOSI/PA0, MISO/PA1, SCK/PA2, NSS/PA3 */
@@ -318,7 +319,6 @@ void spi_nss_gpio_config(void)
 
 void spi_nss_rising_trigger(bool from_isr)
 {
-    /* CRITICAL: Move printf OUTSIDE critical section to avoid blocking in ISR context */
     if (from_isr == 0) {
         sys_enter_critical();
     }
@@ -330,12 +330,14 @@ void spi_nss_rising_trigger(bool from_isr)
 }
 #endif
 
-void spi_handshake_rising_trigger(void)
+void spi_handshake_rising_trigger(bool from_isr)
 {
-    sys_enter_critical();
+    if (from_isr == 0)
+        sys_enter_critical();
     gpio_bit_set(SPI_HANDSHAKE_GPIO, SPI_HANDSHAKE_PIN);
     sys_us_delay(50);
     gpio_bit_reset(SPI_HANDSHAKE_GPIO, SPI_HANDSHAKE_PIN);
-    sys_exit_critical();
+    if (from_isr == 0)
+        sys_exit_critical();
 }
 #endif

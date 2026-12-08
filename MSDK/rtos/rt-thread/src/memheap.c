@@ -40,7 +40,7 @@
 #define RT_MEMHEAP_MINIALLOC    RT_ALIGN(12, RT_ALIGN_SIZE)
 
 #define RT_MEMHEAP_SIZE         RT_ALIGN(sizeof(struct rt_memheap_item), RT_ALIGN_SIZE)
-#define MEMITEM_SIZE(item)      ((rt_ubase_t)item->next - (rt_ubase_t)item - RT_MEMHEAP_SIZE)
+#define MEMITEM_SIZE(item)      ((rt_uintptr_t)item->next - (rt_uintptr_t)item - RT_MEMHEAP_SIZE)
 #define MEMITEM(ptr)            (struct rt_memheap_item*)((rt_uint8_t*)ptr - RT_MEMHEAP_SIZE)
 
 static void _remove_next_ptr(volatile struct rt_memheap_item *next_ptr)
@@ -619,6 +619,7 @@ void rt_memheap_free(void *ptr)
         RT_ASSERT(header_ptr->magic == (RT_MEMHEAP_MAGIC | RT_MEMHEAP_USED));
         /* check whether this block of memory has been over-written. */
         RT_ASSERT((header_ptr->next->magic & RT_MEMHEAP_MASK) == RT_MEMHEAP_MAGIC);
+        return;
     }
 
     /* get pool ptr */
@@ -685,7 +686,7 @@ void rt_memheap_free(void *ptr)
 
     if (insert_header)
     {
-        struct rt_memheap_item *n = heap->free_list->next_free;;
+        struct rt_memheap_item *n = heap->free_list->next_free;
 #if defined(RT_MEMHEAP_BEST_MODE)
         rt_size_t blk_size = MEMITEM_SIZE(header_ptr);
         for (;n != heap->free_list; n = n->next_free)
@@ -858,75 +859,6 @@ void *_memheap_realloc(struct rt_memheap *heap, void *rmem, rt_size_t newsize)
 
     return new_ptr;
 }
-
-int rt_memheap_dump(void)
-{
-    struct rt_object_information *info;
-    struct rt_list_node *list;
-    struct rt_memheap *mh;
-    struct rt_list_node *node;
-    uint32_t index = 0;
-
-    info = rt_object_get_information(RT_Object_Class_MemHeap);
-    list = &info->object_list;
-    for (node = list->next; node != list; node = node->next)
-    {
-        struct rt_memheap_item *header_ptr;
-        long block_size;
-
-        mh = (struct rt_memheap *)rt_list_entry(node, struct rt_object, list);
-        /* find the specified object */
-        /* memheap dump */
-#if 0
-        rt_kprintf("\nmemory heap address:\n");
-        rt_kprintf("name    : %s\n", mh->parent.name);
-        rt_kprintf("heap_ptr: 0x%p\n", mh->start_addr);
-        rt_kprintf("free    : 0x%08x\n", mh->available_size);
-        rt_kprintf("max_used: 0x%08x\n", mh->max_used_size);
-        rt_kprintf("size    : 0x%08x\n", mh->pool_size);
-        rt_kprintf("\n--memory used information --\n");
-#endif
-
-        /* get the first free memory block */
-        header_ptr = mh->free_list->next_free;
-        for (header_ptr = mh->free_list->next_free;header_ptr != mh->free_list; header_ptr = header_ptr->next_free, index++)
-        {
-            if ((header_ptr->magic & RT_MEMHEAP_MASK) != RT_MEMHEAP_MAGIC)
-            {
-                rt_kprintf("[0x%p - incorrect magic: 0x%08x\n",
-                    header_ptr, header_ptr->magic);
-                break;
-            }
-            /* get current memory block size */
-            block_size = MEMITEM_SIZE(header_ptr);
-            if (block_size < 0)
-                break;
-
-            rt_kprintf("[%d]=0x%08x, %d\r\n", index, header_ptr, block_size);
-#if 0
-            rt_kprintf("[0x%p - ", header_ptr);
-            if (block_size < 1024)
-                rt_kprintf("%5d", block_size);
-            else if (block_size < 1024 * 1024)
-                rt_kprintf("%4dK", block_size / 1024);
-            else if (block_size < 1024 * 1024 * 100)
-                rt_kprintf("%2d.%dM", block_size / (1024 * 1024),  (block_size % (1024 * 1024) * 10) / (1024 * 1024));
-            else
-                rt_kprintf("%4dM", block_size / (1024 * 1024));
-#endif
-#ifdef RT_USING_MEMTRACE
-            /* dump thread name */
-            rt_kprintf("] %c%c%c%c\n",
-                header_ptr->owner_thread_name[0],
-                header_ptr->owner_thread_name[1],
-                header_ptr->owner_thread_name[2],
-                header_ptr->owner_thread_name[3]);
-#endif /* RT_USING_MEMTRACE */
-        }
-    }
-    return 0;
-}
-
 #endif
 
 #ifdef RT_USING_MEMTRACE
@@ -968,10 +900,10 @@ static int memheapcheck(int argc, char *argv[])
                 break;
             }
             /* check next and prev */
-            if (!((rt_ubase_t)item->next <= (rt_ubase_t)((rt_ubase_t)heap->start_addr + heap->pool_size) &&
-                  (rt_ubase_t)item->prev >= (rt_ubase_t)heap->start_addr) &&
-                  (rt_ubase_t)item->next == RT_ALIGN((rt_ubase_t)item->next, RT_ALIGN_SIZE) &&
-                  (rt_ubase_t)item->prev == RT_ALIGN((rt_ubase_t)item->prev, RT_ALIGN_SIZE))
+            if (!((rt_uintptr_t)item->next <= (rt_uintptr_t)((rt_uintptr_t)heap->start_addr + heap->pool_size) &&
+                  (rt_uintptr_t)item->prev >= (rt_uintptr_t)heap->start_addr) &&
+                  (rt_uintptr_t)item->next == RT_ALIGN((rt_uintptr_t)item->next, RT_ALIGN_SIZE) &&
+                  (rt_uintptr_t)item->prev == RT_ALIGN((rt_uintptr_t)item->prev, RT_ALIGN_SIZE))
             {
                 has_bad = RT_TRUE;
                 break;

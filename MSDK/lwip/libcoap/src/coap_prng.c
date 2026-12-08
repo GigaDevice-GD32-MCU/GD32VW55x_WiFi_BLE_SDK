@@ -1,8 +1,8 @@
 /*
  * coap_prng.c -- random number generation
  *
- * Copyright (C) 2020-2024 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (C) 2020-2025 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -86,11 +86,7 @@ extern "C" {
 #define BLE_GATT_CCCD_LEN           2
 
 /* Change 16-bit UUID to LSB type */
-#if (!CPU_LE)
-#define BLE_GATT_UUID_16_LSB(uuid)      (((uuid & 0xFF00) >> 8) | ((uuid & 0x00FF) << 8))
-#else
 #define BLE_GATT_UUID_16_LSB(uuid)      (uuid)
-#endif
 
 /* Put 16 bits attributes in a 16 bits array */
 #define UUID_16BIT_TO_ARRAY(uuid16_bit) {(uuid16_bit & 0xff), ((uuid16_bit & 0xff00) >> 8)}
@@ -962,7 +958,7 @@ typedef struct
     uint16_t    status;         /*!< Response status, @ref ble_status_t */
     uint8_t     user_lid;       /*!< GATT user local identifier */
     uint8_t     conn_idx;       /*!< Connection index */
-    uint8_t     disc_type;       /*!< Discovery type\(see enum #ble_gatt_svc_discovery_type) */
+    uint8_t     disc_type;      /*!< Discovery type\(see enum #ble_gatt_svc_discovery_type) */
 } ble_gatt_cli_disc_svc_rsp_t;
 
 /* Response of discover include services */
@@ -979,6 +975,7 @@ typedef struct
     uint16_t    status;         /*!< Response status, @ref ble_status_t */
     uint8_t     user_lid;       /*!< GATT user local identifier */
     uint8_t     conn_idx;       /*!< Connection index */
+    uint16_t    disc_type;      /*!< Discovery type\(see enum #ble_gatt_char_discovery_type) */
 } ble_gatt_cli_disc_char_rsp_t;
 
 /* Response of discover descriptor */
@@ -1200,6 +1197,10 @@ typedef struct
 } ble_gatt_cli_attr_ntf_ind_ind_t;
 
 bool ble_gatt_uuid_cmp(uint8_t *p_uuid_a, uint8_t uuid_a_type, uint8_t *p_uuid_b, uint8_t uuid_b_type);
+
+uint8_t ble_gatt_uuid_type_to_len(uint8_t type);
+
+uint8_t ble_gatt_uuid_len_to_type(uint8_t len);
 
 #ifdef __cplusplus
 }

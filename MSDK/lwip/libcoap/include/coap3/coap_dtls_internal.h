@@ -3,7 +3,7 @@
  *
  * Copyright (C) 2016      Olaf Bergmann <bergmann@tzi.org>
  * Copyright (C) 2017      Jean-Claude Michelou <jcm@spinetix.com>
- * Copyright (C) 2023-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2023-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -440,9 +440,17 @@ void coap_dtls_startup(void);
 
 /**
  * Close down the underlying (D)TLS Library layer.
+ * [Done usually by main thread closing down]
  *
  */
 void coap_dtls_shutdown(void);
+
+/**
+ * Close down the underlying (D)TLS Library layer.
+ * [Thread sensitive]
+ *
+ */
+void coap_dtls_thread_shutdown(void);
 
 /**
  * Get the actual (D)TLS object for the session.

@@ -1,6 +1,6 @@
 /* coap_cache.c -- Caching of CoAP requests
 *
-* Copyright (C) 2020-2024 Olaf Bergmann <bergmann@tzi.org>
+* Copyright (C) 2020-2025 Olaf Bergmann <bergmann@tzi.org>
 *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -195,7 +195,7 @@ coap_new_cache_entry_lkd(coap_session_t *session, const coap_pdu_t *pdu,
     entry->pdu = coap_pdu_init(pdu->type, pdu->code, pdu->mid, pdu->alloc_size);
     if (entry->pdu) {
       if (!coap_pdu_resize(entry->pdu, pdu->alloc_size)) {
-        coap_delete_pdu(entry->pdu);
+        coap_delete_pdu_lkd(entry->pdu);
         coap_free_type(COAP_CACHE_ENTRY, entry);
         return NULL;
       }
@@ -203,7 +203,8 @@ coap_new_cache_entry_lkd(coap_session_t *session, const coap_pdu_t *pdu,
       memcpy(entry->pdu, pdu, offsetof(coap_pdu_t, token));
       memcpy(entry->pdu->token, pdu->token, pdu->used_size);
       /* And adjust all the pointers etc. */
-      entry->pdu->data = entry->pdu->token + (pdu->data - pdu->token);
+      if (pdu->data)
+        entry->pdu->data = entry->pdu->token + (pdu->data - pdu->token);
     }
   }
   entry->cache_key = coap_cache_derive_key(session, pdu, session_based);
@@ -288,7 +289,7 @@ coap_delete_cache_entry(coap_context_t *ctx, coap_cache_entry_t *cache_entry) {
     HASH_DELETE(hh, ctx->cache, cache_entry);
   }
   if (cache_entry->pdu) {
-    coap_delete_pdu(cache_entry->pdu);
+    coap_delete_pdu_lkd(cache_entry->pdu);
   }
   coap_delete_cache_key(cache_entry->cache_key);
   if (cache_entry->callback && cache_entry->app_data) {

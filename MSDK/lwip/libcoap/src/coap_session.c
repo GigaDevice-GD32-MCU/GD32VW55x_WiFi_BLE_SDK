@@ -1,7 +1,7 @@
 /* coap_session.c -- Session management for libcoap
  *
  * Copyright (C) 2017      Jean-Claue Michelou <jcm@spinetix.com>
- * Copyright (C) 2022-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2022-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -509,13 +509,16 @@ coap_session_mfree(coap_session_t *session) {
         }
       }
     }
+    /* In case coap_cancel_observe_lkd() failure, which could clear down lg_crcv */
+    if (!session->lg_crcv)
+      break;
     LL_DELETE(session->lg_crcv, lg_crcv);
     coap_block_delete_lg_crcv(session, lg_crcv);
   }
 #endif /* COAP_CLIENT_SUPPORT */
 
   if (session->partial_pdu)
-    coap_delete_pdu(session->partial_pdu);
+    coap_delete_pdu_lkd(session->partial_pdu);
   if (session->sock.lfunc[COAP_LAYER_SESSION].l_close)
     session->sock.lfunc[COAP_LAYER_SESSION].l_close(session);
   if (session->psk_identity)
@@ -775,7 +778,7 @@ coap_session_send_csm(coap_session_t *session) {
     }
   }
   if (pdu)
-    coap_delete_pdu(pdu);
+    coap_delete_pdu_lkd(pdu);
 }
 #endif /* !COAP_DISABLE_TCP */
 
@@ -990,7 +993,7 @@ coap_session_disconnected_lkd(coap_session_t *session, coap_nack_reason_t reason
   session->con_active = 0;
 
   if (session->partial_pdu) {
-    coap_delete_pdu(session->partial_pdu);
+    coap_delete_pdu_lkd(session->partial_pdu);
     session->partial_pdu = NULL;
   }
   session->partial_read = 0;
@@ -1179,9 +1182,11 @@ coap_endpoint_get_session(coap_endpoint_t *endpoint,
       SESSIONS_ITER(endpoint->sessions, session, rtmp) {
         if (session->client_cid) {
           if ((session->is_dtls13 && (payload[OFF_CONTENT_TYPE] & 0x30) == 0x30 &&
+               length > (OFF_CID_DTLS13 + session->client_cid->length) &&
                memcmp(session->client_cid->s, &payload[OFF_CID_DTLS13],
                       session->client_cid->length) == 0) ||
               (!session->is_dtls13 && payload[OFF_CONTENT_TYPE] == DTLS_CT_CID &&
+               length > (OFF_CID + session->client_cid->length) &&
                memcmp(session->client_cid->s, &payload[OFF_CID],
                       session->client_cid->length) == 0)) {
             /* Updating IP address */
@@ -2091,6 +2096,13 @@ coap_new_endpoint_lkd(coap_context_t *context, const coap_address_t *listen_addr
   ep->sock.endpoint = ep;
   assert(proto < COAP_PROTO_LAST);
   memcpy(&ep->sock.lfunc, coap_layers_coap[proto], sizeof(ep->sock.lfunc));
+  if (proto < COAP_PROTO_LAST) {
+    /*
+     * Should be caught above, but some compilers realize that proto
+     * includes COAP_PROTO_LAST, but there is no table entry for that
+     */
+    memcpy(&ep->sock.lfunc, coap_layers_coap[proto], sizeof(ep->sock.lfunc));
+  }
 
   if (COAP_PROTO_NOT_RELIABLE(proto)) {
     if (!coap_netif_dgrm_listen(ep, listen_addr))
@@ -2234,6 +2246,10 @@ const char *
 coap_session_str(const coap_session_t *session) {
   static char szSession[2 * (INET6_ADDRSTRLEN + 8) + 24];
   char *p = szSession, *end = szSession + sizeof(szSession);
+
+  if (!session) {
+    return "Session not defined";
+  }
   if (coap_print_addr(&session->addr_info.local,
                       (unsigned char *)p, end - p) > 0)
     p += strlen(p);

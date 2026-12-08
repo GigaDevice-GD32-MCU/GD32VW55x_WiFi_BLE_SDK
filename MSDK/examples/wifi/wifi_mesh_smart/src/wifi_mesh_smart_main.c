@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2025, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -57,8 +57,6 @@ static void application_init(void)
     if (wifi_init()) {
         dbg_print(ERR, "wifi init failed\r\n");
     }
-
-    wifi_netlink_auto_conn_set(0);
 
     wifi_mesh_smart_network_init();
 }

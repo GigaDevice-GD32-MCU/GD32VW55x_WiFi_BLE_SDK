@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -97,6 +97,7 @@ int wifi_netlink_dbg_open(void);
 void wifi_netlink_wireless_mode_print(uint32_t wireless_mode);
 int wifi_netlink_status_print(void);
 int wifi_netlink_scan_set(int vif_idx, uint8_t channel);
+int wifi_netlink_scan_set_passive(int vif_idx, uint8_t channel);
 int wifi_netlink_scan_set_with_ssid(int vif_idx, char *ssid, uint8_t channel);
 int wifi_netlink_scan_set_with_extraie(int vif_idx, uint8_t channel,
                                             uint8_t *extra_ie, uint32_t extra_ie_len);

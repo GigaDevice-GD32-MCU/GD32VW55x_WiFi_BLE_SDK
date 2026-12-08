@@ -2,7 +2,7 @@
 
 /* coap-client -- simple CoAP client
  *
- * Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -56,15 +56,15 @@ strndup(const char *s1, size_t n) {
 int flags = 0;
 
 static unsigned char _token_data[24]; /* With support for RFC8974 */
-coap_binary_t the_token = { 0, _token_data };
+static coap_binary_t the_token = { 0, _token_data };
 
 typedef struct {
   coap_binary_t *token;
   int observe;
 } track_token;
 
-track_token *tracked_tokens = NULL;
-size_t tracked_tokens_count = 0;
+static track_token *tracked_tokens = NULL;
+static size_t tracked_tokens_count = 0;
 
 #define FLAGS_BLOCK 0x01
 
@@ -100,7 +100,7 @@ static int add_nl = 0;
 static int is_mcast = 0;
 static uint32_t csm_max_message_size = 0;
 
-unsigned char msgtype = COAP_MESSAGE_CON; /* usually, requests are sent confirmable */
+static unsigned char msgtype = COAP_MESSAGE_CON; /* usually, requests are sent confirmable */
 
 static char *cert_file = NULL; /* certificate and optional private key in PEM,
                                   or PKCS11 URI*/
@@ -132,20 +132,19 @@ typedef struct valid_ihs_t {
 static valid_ihs_t valid_ihs = {0, NULL};
 
 typedef unsigned char method_t;
-method_t method = 1;                    /* the method we are using in our requests */
+static method_t method = 1;                    /* the method we are using in our requests */
 
-coap_block_t block = { .num = 0, .m = 0, .szx = 6 };
-uint16_t last_block1_mid = 0;
+static coap_block_t block = { .num = 0, .m = 0, .szx = 6 };
 
 #define DEFAULT_WAIT_TIME 90
 
-unsigned int wait_seconds = DEFAULT_WAIT_TIME; /* default timeout in seconds */
-unsigned int wait_ms = 0;
-int obs_started = 0;
-unsigned int obs_seconds = 30;          /* default observe time */
-unsigned int obs_ms = 0;                /* timeout for current subscription */
-int obs_ms_reset = 0;
-int doing_observe = 0;
+static unsigned int wait_seconds = DEFAULT_WAIT_TIME; /* default timeout in seconds */
+static unsigned int wait_ms = 0;
+static int obs_started = 0;
+static unsigned int obs_seconds = 30;          /* default observe time */
+static unsigned int obs_ms = 0;                /* timeout for current subscription */
+static int obs_ms_reset = 0;
+static int doing_observe = 0;
 
 #ifndef min
 #define min(a,b) ((a) < (b) ? (a) : (b))
@@ -498,7 +497,7 @@ usage(const char *program, const char *version) {
     program = ++p;
 
   fprintf(stderr, "%s v%s -- a small CoAP implementation\n"
-          "Copyright (C) 2010-2024 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
+          "Copyright (C) 2010-2025 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
           "Build: %s\n"
           "%s\n"
           , program, version, lib_build,
@@ -797,6 +796,7 @@ get_oscore_conf(void) {
       if (oscore_seq_num_fp == NULL) {
         fprintf(stderr, "OSCORE save restart info file error: %s\n",
                 oscore_seq_save_file);
+        coap_free(buf);
         return NULL;
       }
     }
@@ -869,6 +869,12 @@ cmdline_tls_engine(char *arg) {
 static int
 cmdline_uri(char *arg) {
 
+  /* Sanity check the provided (Proxy)Uri */
+  if (coap_split_uri((unsigned char *)arg, strlen(arg), &uri) < 0) {
+    coap_log_err("invalid CoAP URI '%s'\n", arg);
+    return -1;
+  }
+
   if (!proxy_scheme_option && proxy.host.length) {
     /* create Proxy-Uri from argument */
     size_t len = strlen(arg);
@@ -883,11 +889,6 @@ cmdline_uri(char *arg) {
                                          (unsigned char *)arg));
 
   } else {      /* split arg into Uri-* options */
-    if (coap_split_uri((unsigned char *)arg, strlen(arg), &uri) < 0) {
-      coap_log_err("invalid CoAP URI\n");
-      return -1;
-    }
-
     /* Need to special case use of reliable */
     if (uri.scheme == COAP_URI_SCHEME_COAPS && reliable) {
       if (!coap_tls_is_supported()) {
@@ -1610,11 +1611,11 @@ get_session(coap_context_t *ctx,
 
     local.s = (const uint8_t *)local_addr;
     local.length = strlen(local_addr);
-    /* resolve local address where data should be sent from */
+    /* resolve local address where data should be sent from (don't update port number) */
     info_list = coap_resolve_address_info(&local, port, port, port, port,
                                           AI_PASSIVE | AI_NUMERICHOST | AI_NUMERICSERV | AI_ALL,
                                           1 << scheme,
-                                          COAP_RESOLVE_TYPE_LOCAL);
+                                          COAP_RESOLVE_TYPE_REMOTE);
     if (!info_list) {
       fprintf(stderr, "coap_resolve_address_info: %s: failed\n", local_addr);
       return NULL;
@@ -1673,6 +1674,13 @@ main(int argc, char **argv) {
 #ifndef _WIN32
   struct sigaction sa;
 #endif
+
+  /* Caution:
+   * If this code is going to be included into an embedded system that
+   * repeatably calls 'main()', then all the defined static variables need to
+   * be reset to their initial values - especially those that are freed off
+   * at the end of this function.
+   */
 
   /* Initialize libcoap library */
   coap_startup();

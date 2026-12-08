@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2021, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -248,7 +248,11 @@ static void https_client_test(void)
     * 6. Write the HTTP request
     */
     printf("  > Write to server:");
-    len = sprintf((char *)buf, "%s%s %s""Host: %s\r\n""%s", "HEAD https://",SERVER_NAME,HTTP_PROTOCOL,SERVER_NAME,"\r\n");
+    len = snprintf((char *)buf, sizeof(buf), "%s%s %s""Host: %s\r\n""%s", "HEAD https://",SERVER_NAME,HTTP_PROTOCOL,SERVER_NAME,"\r\n");
+    if ((len < 0) || ((size_t)len >= sizeof(buf))) {
+        printf(" failed\r\n  ! HTTP request buffer too small\r\n");
+        goto exit;
+    }
     while ((ret = mbedtls_ssl_write(&ssl, buf, len)) <= 0)
     {
         if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE)

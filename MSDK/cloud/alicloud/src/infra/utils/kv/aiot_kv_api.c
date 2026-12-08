@@ -5,7 +5,7 @@
  *
  * @copyright Copyright (C) 2015-2020 Alibaba Group Holding Limited
  *
- * @copyright Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * @copyright Copyright (c) 2026, GigaDevice Semiconductor Inc.
  */
 
 #include <stdio.h>

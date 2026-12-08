@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -2356,4 +2356,8 @@ void trace_btsnoop_payload(uint8_t *p_buf, uint16_t len, uint8_t direction, uint
 
 }
 
+void trace_ble_log(uint32_t id, uint16_t nb_param, uint16_t *param, uint8_t type, uint8_t module, uint8_t trace_level)
+{
+
+}
 #endif /* CFG_GD_TRACE_EXT */

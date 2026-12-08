@@ -5,8 +5,8 @@
  *                  (OSCORE) support for libcoap
  *
  * Copyright (C) 2019-2021 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (C) 2021-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (C) 2021-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -663,7 +663,7 @@ coap_oscore_new_pdu_encrypted_lkd(coap_session_t *session,
   coap_free_type(COAP_OSCORE_BUF, ciphertext_buffer);
   ciphertext_buffer = NULL;
 
-  coap_delete_pdu(plain_pdu);
+  coap_delete_pdu_lkd(plain_pdu);
   plain_pdu = NULL;
 
   if (association && association->is_observe == 0)
@@ -700,9 +700,6 @@ coap_oscore_new_pdu_encrypted_lkd(coap_session_t *session,
   if (coap_request) {
     association = oscore_find_association(session, &pdu_token);
     if (association) {
-      if (doing_observe && observe_value == 1) {
-        association->is_observe = 0;
-      }
       /* Refresh the association */
       coap_delete_bin_const(association->nonce);
       association->nonce =
@@ -713,13 +710,18 @@ coap_oscore_new_pdu_encrypted_lkd(coap_session_t *session,
       association->aad = coap_new_bin_const(cose->aad.s, cose->aad.length);
       if (association->aad == NULL)
         goto error;
-      coap_delete_bin_const(association->partial_iv);
+      if (doing_observe && observe_value == 1) {
+        coap_delete_bin_const(association->obs_partial_iv);
+        association->obs_partial_iv = association->partial_iv;
+      } else {
+        coap_delete_bin_const(association->partial_iv);
+      }
       association->partial_iv =
           coap_new_bin_const(cose->partial_iv.s, cose->partial_iv.length);
       if (association->partial_iv == NULL)
         goto error;
       association->recipient_ctx = rcp_ctx;
-      coap_delete_pdu(association->sent_pdu);
+      coap_delete_pdu_lkd(association->sent_pdu);
       if (session->b_2_step != COAP_OSCORE_B_2_NONE && !session->done_b_1_2) {
         size_t size;
 
@@ -751,8 +753,8 @@ coap_oscore_new_pdu_encrypted_lkd(coap_session_t *session,
 error:
   if (ciphertext_buffer)
     coap_free_type(COAP_OSCORE_BUF, ciphertext_buffer);
-  coap_delete_pdu(osc_pdu);
-  coap_delete_pdu(plain_pdu);
+  coap_delete_pdu_lkd(osc_pdu);
+  coap_delete_pdu_lkd(plain_pdu);
   return NULL;
 }
 
@@ -801,7 +803,7 @@ build_and_send_error_pdu(coap_session_t *session,
       goto fail_resp;
     session->oscore_encryption = 0;
     coap_send_internal(session, osc_pdu);
-    coap_delete_pdu(err_pdu);
+    coap_delete_pdu_lkd(err_pdu);
     err_pdu = NULL;
   } else {
     coap_send_internal(session, err_pdu);
@@ -809,7 +811,7 @@ build_and_send_error_pdu(coap_session_t *session,
   }
 fail_resp:
   session->oscore_encryption = oscore_encryption;
-  coap_delete_pdu(err_pdu);
+  coap_delete_pdu_lkd(err_pdu);
   return;
 }
 
@@ -834,6 +836,8 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
   coap_bin_const_t aad;
   coap_bin_const_t nonce;
   int pltxt_size = 0;
+  int got_resp_piv = 0;
+  int doing_resp_observe = 0;
   uint8_t coap_request = COAP_PDU_IS_REQUEST(pdu);
   coap_bin_const_t pdu_token;
   uint8_t *st_encrypt;
@@ -977,6 +981,13 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
           coap_bin_const_t kid_context;
 
           kid_context.length = oscore_cbor_get_element_size(&ptr, &length);
+          if (kid_context.length > length)
+            goto error;
+          /* This has to fit into an OSCORE option max 255.
+           * Initial byte, kid_context size, partial IV size and kid size have to be there
+           */
+          if (kid_context.length >= 255 - 1 - 1 - cose->partial_iv.length - cose->key_id.length)
+            goto error;
           kid_context.s = ptr;
           cose_encrypt0_set_kid_context(cose, (coap_bin_const_t *)&kid_context);
 
@@ -1051,10 +1062,11 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
                                0);
       goto error_no_ack;
     }
-
-    incoming_seq =
-        coap_decode_var_bytes8(cose->partial_iv.s, cose->partial_iv.length);
-    rcp_ctx->last_seq = incoming_seq;
+    if (rcp_ctx->initial_state == 1) {
+      incoming_seq =
+          coap_decode_var_bytes8(cose->partial_iv.s, cose->partial_iv.length);
+      rcp_ctx->last_seq = incoming_seq;
+    }
   } else { /* !coap_request */
     /*
      * 8.4 Step 2
@@ -1068,6 +1080,8 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
                             session);
       goto error;
     }
+    got_resp_piv = cose->partial_iv.length ? 1 : 0;
+
     association = oscore_find_association(session, &pdu_token);
     if (association) {
       rcp_ctx = association->recipient_ctx;
@@ -1084,6 +1098,13 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
           coap_bin_const_t kid_context;
 
           kid_context.length = oscore_cbor_get_element_size(&ptr, &length);
+          if (kid_context.length > length)
+            goto error;
+          /* This has to fit into an OSCORE option max 255.
+           * Initial byte, kid_context size, partial IV size and kid size have to be there
+           */
+          if (kid_context.length >= 255 - 1 - 1 - cose->partial_iv.length - cose->key_id.length)
+            goto error;
           kid_context.s = ptr;
           cose_encrypt0_set_kid_context(cose, &kid_context);
         }
@@ -1284,7 +1305,11 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
 
     /* External AAD */
     cose_encrypt0_set_key_id(cose, snd_ctx->sender_id);
-    cose_encrypt0_set_partial_iv(cose, association->partial_iv);
+    if (association->is_observe && association->obs_partial_iv && got_resp_piv) {
+      cose_encrypt0_set_partial_iv(cose, association->obs_partial_iv);
+    } else {
+      cose_encrypt0_set_partial_iv(cose, association->partial_iv);
+    }
 #ifdef OSCORE_EXTRA_DEBUG
     dump_cose(cose, "!req pre aad");
 #endif /* OSCORE_EXTRA_DEBUG */
@@ -1552,6 +1577,7 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
                                 session);
           goto error;
         }
+        doing_resp_observe = 1;
         break;
       }
       association = oscore_find_association(session, &pdu_token);
@@ -1574,6 +1600,11 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
       break;
     }
   }
+  if (!coap_request && !doing_resp_observe) {
+    if (association) {
+      association->is_observe = 0;
+    }
+  }
   /* Need to copy across any data */
   if (opt_iter.length > 0 && opt_iter.next_option &&
       opt_iter.next_option[0] == COAP_PAYLOAD_START) {
@@ -1589,7 +1620,7 @@ coap_oscore_decrypt_pdu(coap_session_t *session,
       goto error;
     }
   }
-  coap_delete_pdu(plain_pdu);
+  coap_delete_pdu_lkd(plain_pdu);
   plain_pdu = NULL;
 
   /* Make sure headers are correctly set up */
@@ -1634,8 +1665,8 @@ error:
 error_no_ack:
   if (association && association->is_observe == 0)
     oscore_delete_association(session, association);
-  coap_delete_pdu(decrypt_pdu);
-  coap_delete_pdu(plain_pdu);
+  coap_delete_pdu_lkd(decrypt_pdu);
+  coap_delete_pdu_lkd(plain_pdu);
   return NULL;
 }
 
@@ -1726,6 +1757,7 @@ get_split_entry(const char **start,
   const char *kend;
   const char *split;
   size_t i;
+  size_t len;
 
 retry:
   kend = end = memchr(begin, '\n', size);
@@ -1802,9 +1834,10 @@ retry:
     value->u.value_str.length = end - begin;
     break;
   case COAP_ENC_BOOL:
-    if (memcmp("true", begin, end - begin) == 0)
+    len = (size_t)(end - begin);
+    if (len == 4 && memcmp("true", begin, len) == 0)
       value->u.value_int = 1;
-    else if (memcmp("false", begin, end - begin) == 0)
+    else if (len == 5 && memcmp("false", begin, len) == 0)
       value->u.value_int = 0;
     else
       goto bad_entry;
@@ -1819,7 +1852,7 @@ bad_entry:
   coap_log_warn("oscore_conf: Unrecognized configuration entry '%.*s'\n",
                 (int)(end - begin),
                 begin);
-  return 0;
+  return -1;
 }
 
 #undef CONFIG_ENTRY
@@ -1891,6 +1924,7 @@ coap_parse_oscore_conf_mem(coap_str_const_t conf_mem) {
   coap_str_const_t keyword;
   oscore_value_t value;
   coap_oscore_conf_t *oscore_conf;
+  int split_ok = -1;
 
   oscore_conf = coap_malloc_type(COAP_STRING, sizeof(coap_oscore_conf_t));
   if (oscore_conf == NULL)
@@ -1909,7 +1943,7 @@ coap_parse_oscore_conf_mem(coap_str_const_t conf_mem) {
   oscore_conf->break_recipient_key = 0;
 
   while (end > start &&
-         get_split_entry(&start, end - start, &keyword, &value)) {
+         (split_ok = get_split_entry(&start, end - start, &keyword, &value)) > 0) {
     size_t i;
     size_t j;
 
@@ -1945,7 +1979,7 @@ coap_parse_oscore_conf_mem(coap_str_const_t conf_mem) {
               coap_log_warn("oscore_conf: Keyword '%.*s' duplicated\n",
                             (int)keyword.length,
                             (const char *)keyword.s);
-              goto error;
+              goto error_free_value_bin;
             }
             memcpy(&(((char *)oscore_conf)[oscore_config[i].offset]),
                    &value.u.value_bin,
@@ -1995,6 +2029,8 @@ coap_parse_oscore_conf_mem(coap_str_const_t conf_mem) {
       goto error;
     }
   }
+  if (split_ok == -1)
+    goto error;
   if (!oscore_conf->master_secret) {
     coap_log_warn("oscore_conf: master_secret not defined\n");
     goto error;

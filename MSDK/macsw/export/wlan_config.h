@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -45,10 +45,11 @@ OF SUCH DAMAGE.
 
 // RX
 #define CFG_AMSDU_4K
-#define CFG_RXBUF1_MPDU                 4  // RX_BUF1_MAX_MPDU_CNT
 #ifndef CFG_AMSDU_4K
     #define CFG_AMSDU_12K
     #define CFG_RXBUF1_MPDU             12
+#else
+    #define CFG_RXBUF1_MPDU             4  // RX_BUF1_MAX_MPDU_CNT
 #endif
 #define CFG_BARX                        1
 #define CFG_REORD_BUF                   12
@@ -99,16 +100,22 @@ OF SUCH DAMAGE.
 // Wi-Fi Enterprise with EAP-TLS Setup
 // #define CFG_8021x_EAP_TLS
 
+// 802.11k/v roaming feature set
+// #define CFG_80211KV
+
 // 802.11R Fast BSS Transition
-#define CFG_80211R
+// #define CFG_80211R
+
+// Wi-Fi Aware NAN USD (Unsynchronized Service Discovery)
+#define CFG_NAN_USD
 
 // check setting
 #if (CONFIG_PLATFORM != PLATFORM_ASIC_32103)
     #ifdef CFG_DM_SUPPORT
-        #error "DM support only in ASIC paltform"
+        #error "DM support only in ASIC platform"
     #endif
     #ifdef CFG_EFUSE
-        #error "EFUSE support only in ASIC paltform"
+        #error "EFUSE support only in ASIC platform"
     #endif
 #endif
 

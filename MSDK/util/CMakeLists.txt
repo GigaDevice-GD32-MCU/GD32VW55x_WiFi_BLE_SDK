@@ -30,6 +30,7 @@ target_link_libraries(util
         riscv_api
         mbedtls_api
         bsp_api
+        wifi_api
 )
 
 msdk_agg_module(util)

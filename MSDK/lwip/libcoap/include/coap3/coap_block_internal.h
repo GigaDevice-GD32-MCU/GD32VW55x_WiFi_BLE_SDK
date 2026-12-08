@@ -2,8 +2,8 @@
  * coap_block_internal.h -- Structures, Enums & Functions that are not
  * exposed to application programming
  *
- * Copyright (C) 2010-2024 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (C) 2021-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2010-2025 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2021-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -102,7 +102,7 @@ struct coap_lg_range {
  * Structure to keep track of received blocks
  */
 typedef struct coap_rblock_t {
-  uint32_t used;
+  uint32_t used; /**< Number of range blocks in use */
   uint32_t retry;
 #if COAP_Q_BLOCK_SUPPORT
   uint32_t processing_payload_set;
@@ -110,6 +110,7 @@ typedef struct coap_rblock_t {
 #endif /* COAP_Q_BLOCK_SUPPORT */
   struct coap_lg_range range[COAP_RBLOCK_CNT];
   coap_tick_t last_seen;
+  uint32_t total_blocks;  /**< Set to block no + 1 when More bit unset */
 } coap_rblock_t;
 
 /**
@@ -452,8 +453,6 @@ void coap_context_set_block_mode_lkd(coap_context_t *context,
  *
  * Note: This function must be called before the session is set up.
  *
- * Note: This function must be called before the session is set up.
- *
  * Note: COAP_BLOCK_USE_LIBCOAP must be set using coap_context_set_block_mode()
  * if libcoap is to do this work.
  *
@@ -462,6 +461,24 @@ void coap_context_set_block_mode_lkd(coap_context_t *context,
  *                       (reset), or must be 16, 32, 64, 128, 256, 512 or 1024.
  */
 int coap_context_set_max_block_size_lkd(coap_context_t *context, size_t max_block_size);
+
+/**
+ * Re-assemble payloads into a body.
+ *
+ * Note: This function must be called in the locked state.
+ *
+ * @param body_data The pointer to the data for the body holding the
+ *                  representation so far or NULL if the first time.
+ * @param length    The length of @p data.
+ * @param data      The payload data to update the body with.
+ * @param offset    The offset of the @p data into the body.
+ * @param total     The estimated total size of the body.
+ *
+ * @return          The current representation of the body or @c NULL if error.
+ *                  If NULL, @p body_data will have been de-allocated.
+ */
+coap_binary_t *coap_block_build_body_lkd(coap_binary_t *body_data, size_t length,
+                                         const uint8_t *data, size_t offset, size_t total);
 
 #if COAP_CLIENT_SUPPORT
 /**

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -96,6 +96,12 @@ struct wpa_gdwifi_driver_itf_data {
     u8 ft_method;
     u8 *ft_ies;
     int ft_ies_len;
+#ifndef CONFIG_NO_RRM
+    // Timestamp of the last automatic 11k Neighbor Report Request
+    struct os_reltime last_11k_req;
+    // Number of automatic 11k requests sent for this connection cycle
+    u32 auto_11k_req_count;
+#endif
 };
 
 /**
@@ -134,6 +140,123 @@ enum wpa_gdwifi_ft_method {
     WPA_FT_OVER_DS,
     WPA_FT_OVER_NONE,
 };
+
+static const char *wpa_gdwifi_action_category_str(u8 category)
+{
+    switch (category) {
+    case WLAN_ACTION_RADIO_MEASUREMENT:
+        return "RRM(11k)";
+    case WLAN_ACTION_WNM:
+        return "WNM(11v)";
+    case WLAN_ACTION_FT:
+        return "FT(11r)";
+    case WLAN_ACTION_PUBLIC:
+        return "PUBLIC";
+    case WLAN_ACTION_PROTECTED_DUAL:
+        return "PROTECTED_DUAL";
+    default:
+        return "OTHER";
+    }
+}
+
+static const char *wpa_gdwifi_action_code_str(u8 category, u8 action)
+{
+    switch (category) {
+    case WLAN_ACTION_RADIO_MEASUREMENT:
+        switch (action) {
+        case WLAN_RRM_RADIO_MEASUREMENT_REQUEST:
+            return "RRM_REQ";
+        case WLAN_RRM_RADIO_MEASUREMENT_REPORT:
+            return "RRM_RPT";
+        case WLAN_RRM_LINK_MEASUREMENT_REQUEST:
+            return "LINK_MEAS_REQ";
+        case WLAN_RRM_LINK_MEASUREMENT_REPORT:
+            return "LINK_MEAS_RPT";
+        case WLAN_RRM_NEIGHBOR_REPORT_REQUEST:
+            return "NEIGHBOR_REQ";
+        case WLAN_RRM_NEIGHBOR_REPORT_RESPONSE:
+            return "NEIGHBOR_RSP";
+        default:
+            return "RRM_OTHER";
+        }
+    case WLAN_ACTION_WNM:
+        switch (action) {
+        case WNM_BSS_TRANS_MGMT_QUERY:
+            return "BTM_QUERY";
+        case WNM_BSS_TRANS_MGMT_REQ:
+            return "BTM_REQ";
+        case WNM_BSS_TRANS_MGMT_RESP:
+            return "BTM_RSP";
+        case WNM_SLEEP_MODE_REQ:
+            return "SLEEP_REQ";
+        case WNM_SLEEP_MODE_RESP:
+            return "SLEEP_RSP";
+        case WNM_NOTIFICATION_REQ:
+            return "NOTIF_REQ";
+        case WNM_NOTIFICATION_RESP:
+            return "NOTIF_RSP";
+        default:
+            return "WNM_OTHER";
+        }
+    case WLAN_ACTION_FT:
+        switch (action) {
+        case 1:
+            return "FT_REQ";
+        case 2:
+            return "FT_RSP";
+        default:
+            return "FT_OTHER";
+        }
+    default:
+        return "ACT_OTHER";
+    }
+}
+
+static void wpa_gdwifi_trace_action_frame(const char *dir, int vif_idx,
+                      const u8 *sa, const u8 *da,
+                      u8 category, u8 action, size_t len)
+{
+    wpa_printf(MSG_DEBUG,
+           "GDWIFI:%s vif=%d %s/%s cat=%u act=%u len=%u sa=" MACSTR " da=" MACSTR,
+           dir, vif_idx, wpa_gdwifi_action_category_str(category),
+           wpa_gdwifi_action_code_str(category, action),
+           category, action, (unsigned int)len,
+           MAC2STR(sa), MAC2STR(da));
+}
+
+#ifndef CONFIG_NO_RRM
+#define GDWIFI_AUTO_11K_MIN_INTERVAL_SEC 10
+
+static void wpa_gdwifi_driver_auto_11k_request(struct wpa_gdwifi_driver_itf_data *drv,
+                        const char *trigger,
+                        bool force)
+{
+    struct os_reltime now;
+    struct wpa_supplicant *wpa_s = drv->ctx;
+
+    if (!(drv->status & WIFI_ASSOCIATED))
+        return;
+
+    if (os_get_reltime(&now))
+        return;
+
+    if (!force && os_reltime_initialized(&drv->last_11k_req) &&
+        !os_reltime_expired(&now, &drv->last_11k_req, GDWIFI_AUTO_11K_MIN_INTERVAL_SEC)) {
+        return;
+    }
+
+    if (wpas_rrm_send_neighbor_rep_request(wpa_s, NULL, 0, 0, NULL, NULL) < 0) {
+        wpa_printf(MSG_DEBUG, "GDWIFI:auto11k trigger=%s send failed", trigger);
+        return;
+    }
+
+    drv->last_11k_req = now;
+    drv->auto_11k_req_count++;
+    wpa_printf(MSG_DEBUG,
+           "GDWIFI:auto11k trigger=%s sent count=%u",
+           trigger, drv->auto_11k_req_count);
+}
+#endif /* CONFIG_NO_RRM */
 
 // For STA only accept action frames
 /* GD modify */
@@ -282,8 +405,6 @@ static int hostapd_to_gdwifi_cipher(enum wpa_alg alg, size_t key_len)
         return MAC_CIPHER_CCMP;
     case WPA_ALG_BIP_CMAC_128:
         return MAC_CIPHER_BIP_CMAC_128;
-    case WPA_ALG_SMS4:
-        return MAC_CIPHER_WPI_SMS4;
     case WPA_ALG_GCMP:
         return MAC_CIPHER_GCMP_128;
     case WPA_ALG_CCMP_256:
@@ -292,6 +413,7 @@ static int hostapd_to_gdwifi_cipher(enum wpa_alg alg, size_t key_len)
         return MAC_CIPHER_GCMP_256;
     case WPA_ALG_BIP_CMAC_256:
         return MAC_CIPHER_BIP_CMAC_256;
+	case WPA_ALG_SMS4:
     case WPA_ALG_BIP_GMAC_128:
     case WPA_ALG_BIP_GMAC_256:
     case WPA_ALG_KRK:
@@ -825,6 +947,11 @@ static void wpa_gdwifi_driver_process_disconnect_event(struct wpa_gdwifi_driver_
     data.disassoc_info.locally_generated = !!(drv->status & WIFI_DISASSOC_PENDING);
 
     drv->status &= ~(WIFI_ASSOCIATED | WIFI_DISASSOC_PENDING);
+    drv->ft_method = WPA_FT_OVER_NONE;
+#ifndef CONFIG_NO_RRM
+    os_memset(&drv->last_11k_req, 0, sizeof(drv->last_11k_req));
+    drv->auto_11k_req_count = 0;
+#endif
     if (drv->ssid) {
         os_free(drv->ssid);
         drv->ssid = NULL;
@@ -834,6 +961,7 @@ static void wpa_gdwifi_driver_process_disconnect_event(struct wpa_gdwifi_driver_
     wpa_supplicant_event(drv->ctx, EVENT_DISASSOC, &data);
 }
 
+#ifndef CONFIG_NO_ROAMING
 static void wpa_gdwifi_driver_process_roaming_event(struct wpa_gdwifi_driver_data *gdrv)
 {
     struct wpa_gdwifi_driver_itf_data *drv;
@@ -853,7 +981,13 @@ static void wpa_gdwifi_driver_process_roaming_event(struct wpa_gdwifi_driver_dat
     data.signal_change.above_threshold = 0; // rssi low
 
     wpa_supplicant_event(drv->ctx, EVENT_SIGNAL_CHANGE, &data);
+
+#ifndef CONFIG_NO_RRM
+    // Automatic 11k trigger on low RSSI indication to get neighbor candidates.
+    wpa_gdwifi_driver_auto_11k_request(drv, "low_rssi", false);
+#endif
 }
+#endif /* CONFIG_NO_ROAMING */
 
 static void wpa_gdwifi_driver_process_mic_failure_event(struct wpa_gdwifi_driver_data *gdrv)
 {
@@ -898,6 +1032,13 @@ static void wpa_gdwifi_driver_process_rx_mgmt_event(struct wpa_gdwifi_driver_dat
     os_memset(&data, 0, sizeof(union wpa_event_data));
 
     mgmt = (struct ieee80211_mgmt *)event.payload;
+
+    if ((WLAN_FC_GET_STYPE(le_to_host16(mgmt->frame_control)) == WLAN_FC_STYPE_ACTION) &&
+        (event.length >= IEEE80211_HDRLEN + 2)) {
+        const u8 *act = event.payload + IEEE80211_HDRLEN;
+        wpa_gdwifi_trace_action_frame("RX", drv->vif_idx, mgmt->sa, mgmt->da,
+                          act[0], act[1], event.length);
+    }
 
     if ((WLAN_FC_GET_STYPE(le_to_host16(mgmt->frame_control)) == WLAN_FC_STYPE_AUTH) &&
         (le_to_host16(mgmt->u.auth.auth_alg) == WLAN_AUTH_SAE)) {
@@ -1270,7 +1411,7 @@ static void wpa_gdwifi_driver_event(int sock, void *eloop_ctx, void *sock_ctx)
 /******************************************************************************
  * Drivers interface implemenation
  *****************************************************************************/
-static void *wpa_gdwifi_driver_init2(void *ctx, const char *ifname, void *global_priv)
+static void *wpa_gdwifi_driver_init2(void *ctx, const char *ifname, void *global_priv, enum wpa_p2p_mode p2p_mode)
 {
     struct wpa_gdwifi_driver_data *gdrv = global_priv;
     struct wpa_gdwifi_driver_itf_data *drv = NULL;
@@ -1299,6 +1440,7 @@ static void *wpa_gdwifi_driver_init2(void *ctx, const char *ifname, void *global
     drv->status = WIFI_INITIALIZED;
     drv->ssid = NULL;
     drv->ssid_len = 0;
+    drv->ft_method = WPA_FT_OVER_NONE;
 
     // Configure default RX filters (whatever initial interface type is)
     wifi_wpa_set_mgmt_rx_filter(vif_idx, STA_MGMT_RX_FILTER);
@@ -1340,6 +1482,11 @@ static void wpa_gdwifi_driver_deinit(void *priv)
         os_free(drv->ssid);
         drv->ssid = NULL;
     }
+    if (drv->ft_ies) {
+        os_free(drv->ft_ies);
+        drv->ft_ies = NULL;
+        drv->ft_ies_len = 0;
+    }
 
     wifi_wpa_send_event(WIFI_WPA_INTERFACE_REMOVED, NULL, 0, drv->vif_idx);
 }
@@ -1349,7 +1496,7 @@ static void *wpa_gdwifi_driver_global_init(void *ctx)
     struct wpa_gdwifi_driver_data *gdrv;
     struct sockaddr_in addr;
 
-    wpa_printf(MSG_INFO, "Driver GDWIFI Global init");
+    wpa_printf(MSG_DEBUG, "Driver GDWIFI Global init");
 
     gdrv = os_zalloc(sizeof(struct wpa_gdwifi_driver_data));
     if (gdrv == NULL)
@@ -1370,6 +1517,9 @@ static void *wpa_gdwifi_driver_global_init(void *ctx)
     gdrv->extended_capab_mask[(x)/8] |= 1 << ((x) % 8)
 
     /* GD modify */
+#ifdef CONFIG_WNM
+    SET_EXT_CAPA_BIT(19); // BSS Transition (11v BTM)
+#endif
     SET_EXT_CAPA_BIT(22); // Multiple BSSID
     /* GD modify end */
     SET_EXT_CAPA_BIT(63); // Max # of MSDUs in A-MSDU
@@ -1473,7 +1623,9 @@ static int wpa_gdwifi_driver_update_bcn(struct wpa_gdwifi_driver_itf_data *drv,
 
 static struct hostapd_hw_modes *wpa_gdwifi_driver_get_hw_feature_data(void *priv,
                                     u16 *num_modes,
-                                    u16 *flags, u8 *dfs)
+                                    u16 *flags, u8 *dfs,
+                                    char *alpha2,
+                                    size_t alpha2_len)
 {
     struct wpa_gdwifi_driver_itf_data *drv = priv;
     struct macif_cmd cmd;
@@ -1592,6 +1744,7 @@ static int wpa_gdwifi_driver_get_capa(void *priv, struct wpa_driver_capa *capa)
              WPA_DRIVER_CAPA_KEY_MGMT_WPA2_PSK |
 #ifdef CFG_80211R
              WPA_DRIVER_CAPA_KEY_MGMT_FT_PSK |
+             WPA_DRIVER_CAPA_KEY_MGMT_FT_SAE |
 #endif
              WPA_DRIVER_CAPA_KEY_MGMT_SUITE_B |
              WPA_DRIVER_CAPA_KEY_MGMT_SUITE_B_192;
@@ -1653,6 +1806,9 @@ static int wpa_gdwifi_driver_get_capa(void *priv, struct wpa_driver_capa *capa)
     capa->extended_capa_len = sizeof(drv->gdrv->extended_capab);
     //capa->wowlan_triggers;
     //capa->rrm_flags = 0;
+#ifndef CONFIG_NO_RRM
+    capa->rrm_flags |= WPA_DRIVER_FLAGS_SUPPORT_RRM;
+#endif
     //capa->conc_capab = 0;
     //capa->max_conc_chan_2_4 = 0;
     //capa->max_conc_chan_5_0 = 0;
@@ -1667,6 +1823,11 @@ static int wpa_gdwifi_driver_set_key(void *priv, struct wpa_driver_set_key_param
     struct wpa_gdwifi_driver_itf_data *drv = priv;
     struct macif_cmd_set_key cmd;
     struct macif_cmd_resp resp;
+
+    /* RX-only "next TK" is not supported by the MAC; installing it would
+     * enable TX encryption before EAPOL-Key 4/4 is sent. */
+    if (params->key_flag & KEY_FLAG_NEXT)
+        return 0;
 
     wpa_gdwifi_msg_hdr_init(drv, &cmd.hdr, MACIF_SET_KEY_CMD, sizeof(cmd));
 
@@ -1713,7 +1874,7 @@ static int wpa_gdwifi_driver_scan2(void *priv, struct wpa_driver_scan_params *pa
     }
     cmd.ssids = (struct macif_scan_ssid *)params->ssids;
     cmd.ssid_cnt = params->num_ssids;
-    cmd.extra_ies = params->extra_ies;
+    cmd.extra_ies = params->extra_ies_len ? params->extra_ies : NULL;
     cmd.extra_ies_len = params->extra_ies_len;
     cmd.freqs = params->freqs;
     cmd.no_cck = params->p2p_probe;
@@ -1805,6 +1966,43 @@ static int wpa_gdwifi_driver_associate_ap(struct wpa_gdwifi_driver_itf_data *drv
     return 0;
 }
 
+static bool wpa_gdwifi_ft_is_security_ie(u8 eid)
+{
+    return (eid == WLAN_EID_RSN) ||
+           (eid == WLAN_EID_MOBILITY_DOMAIN) ||
+           (eid == WLAN_EID_FAST_BSS_TRANSITION);
+}
+
+static size_t wpa_gdwifi_ft_filter_base_ies(const u8 *src, size_t src_len, u8 *dst)
+{
+    const u8 *pos = src;
+    const u8 *end = src + src_len;
+    size_t out_len = 0;
+
+    while (pos + 2 <= end) {
+        u8 eid;
+        size_t ie_len;
+        size_t ie_tot;
+
+        eid = pos[0];
+        ie_len = pos[1];
+        ie_tot = ie_len + 2;
+
+        if (pos + ie_tot > end)
+            break;
+
+        if (!wpa_gdwifi_ft_is_security_ie(eid)) {
+            if (dst)
+                os_memcpy(dst + out_len, pos, ie_tot);
+            out_len += ie_tot;
+        }
+
+        pos += ie_tot;
+    }
+
+    return out_len;
+}
+
 static int wpa_gdwifi_driver_associate(void *priv,
                      struct wpa_driver_associate_params *params)
 {
@@ -1812,6 +2010,8 @@ static int wpa_gdwifi_driver_associate(void *priv,
     struct wpa_supplicant *wpa_s = (struct wpa_supplicant *)drv->ctx;
     struct macif_cmd_connect cmd;
     struct macif_cmd_resp resp;
+    u8 *assoc_ie = NULL;
+    size_t assoc_ie_len = 0;
 
     if (params->mode == IEEE80211_MODE_AP)
         return wpa_gdwifi_driver_associate_ap(drv, params);
@@ -1907,15 +2107,50 @@ static int wpa_gdwifi_driver_associate(void *priv,
     // update bss
     os_memcpy(drv->bssid, params->bssid, ETH_ALEN);
 
-    if (drv->ft_ies && drv->ft_ies_len) {
-        cmd.ie = drv->ft_ies;
-        cmd.ie_len = drv->ft_ies_len;
+    if ((params->auth_alg & WPA_AUTH_ALG_FT) && drv->ft_ies && drv->ft_ies_len) {
+        size_t filtered_base_len = 0;
+
+        if (cmd.ie && cmd.ie_len)
+            filtered_base_len = wpa_gdwifi_ft_filter_base_ies(cmd.ie, cmd.ie_len, NULL);
+
+        if (cmd.ie && cmd.ie_len) {
+            assoc_ie_len = filtered_base_len + drv->ft_ies_len;
+            assoc_ie = os_malloc(assoc_ie_len);
+            if (!assoc_ie)
+                return -1;
+
+            os_memcpy(assoc_ie, drv->ft_ies, drv->ft_ies_len);
+            if (filtered_base_len)
+                wpa_gdwifi_ft_filter_base_ies(cmd.ie, cmd.ie_len,
+                                  assoc_ie + drv->ft_ies_len);
+            cmd.ie = assoc_ie;
+            cmd.ie_len = assoc_ie_len;
+        } else {
+            cmd.ie = drv->ft_ies;
+            cmd.ie_len = drv->ft_ies_len;
+        }
+    } else if (params->auth_alg & WPA_AUTH_ALG_FT) {
+        wpa_printf(MSG_INFO,
+               "FT: assoc missing ft_ies vif=%d m=%u base_ie=%u",
+               drv->vif_idx, drv->ft_method,
+               (unsigned int)cmd.ie_len);
+    }
+
+    if ((cmd.ie && cmd.ie_len) &&
+        (params->auth_alg & WPA_AUTH_ALG_FT)) {
+        wpa_printf(MSG_DEBUG,
+               "FT: reassoc ie=%u",
+               (unsigned int)cmd.ie_len);
     }
 
     cmd.sock = drv->gdrv->link->sock_send;
 
-    if (macif_cntrl_cmd_send(&cmd.hdr, &resp.hdr) || (resp.status != MACIF_STATUS_SUCCESS))
+    if (macif_cntrl_cmd_send(&cmd.hdr, &resp.hdr) || (resp.status != MACIF_STATUS_SUCCESS)) {
+        os_free(assoc_ie);
         return -1;
+    }
+
+    os_free(assoc_ie);
 
     return 0;
 }
@@ -2035,9 +2270,21 @@ static int wpa_gdwifi_driver_send_mlme(void *priv, const u8 *data, size_t data_l
     struct wpa_gdwifi_driver_itf_data *drv = priv;
     struct wpa_gdwifi_tx_frame *tx_frame = NULL;
     cb_macif_tx cb = NULL;
+    const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)data;
 
-    if (freq || csa_offs_len) {
-        wpa_printf(MSG_ERROR, "[WPA] TODO: support freq/csa_offs_len in send_mlme");
+    // freq is the BSS channel for STA SAE external auth, the vif is already on it.
+    // csa_offs is only set by hostapd during CSA, which this driver does not advertise.
+    if (csa_offs_len) {
+        wpa_printf(MSG_ERROR, "[WPA] send_mlme: csa_offs is not supported");
+    } else if (freq) {
+        wpa_printf(MSG_DEBUG, "[WPA] send_mlme: freq %u is sent on the current channel", freq);
+    }
+
+    if ((data_len >= IEEE80211_HDRLEN + 2) &&
+        (WLAN_FC_GET_STYPE(le_to_host16(mgmt->frame_control)) == WLAN_FC_STYPE_ACTION)) {
+        const u8 *act = data + IEEE80211_HDRLEN;
+        wpa_gdwifi_trace_action_frame("TX-MLME", drv->vif_idx, mgmt->sa, mgmt->da,
+                          act[0], act[1], data_len);
     }
 
     if (!noack) {
@@ -2397,7 +2644,7 @@ static int wpa_gdwifi_driver_sta_deauth(void *priv, const u8 *own_addr, const u8
 }
 
 static int wpa_gdwifi_driver_sta_disassoc(void *priv, const u8 *own_addr, const u8 *addr,
-                    u16 reason)
+                    u16 reason, int link_id)
 {
     struct ieee80211_mgmt mgmt;
 
@@ -2474,11 +2721,20 @@ static const char *wpa_gdwifi_get_radio_name(void *priv)
     return wpa_driver_gdwifi_ops.name;
 }
 
-static int wpa_gdwifi_remain_on_channel(void *priv, unsigned int freq, unsigned int duration)
+/* GD modified */
+static int wpa_gdwifi_remain_on_channel(void *priv, unsigned int freq, unsigned int duration,
+                                        const u8 *filter_addr)
+/* GD modified end */
 {
     struct wpa_gdwifi_driver_itf_data *drv = priv;
     struct macif_cmd_remain_on_channel cmd;
     struct macif_cmd_resp resp;
+
+/* GD modified */
+    /* MACIF ROC command has no address filter; the driver does not
+     * advertise WPA_DRIVER_FLAGS2_ROC_ADDR_FILTER, so this is always NULL. */
+    (void) filter_addr;
+/* GD modified end */
 
     wpa_gdwifi_msg_hdr_init(drv, &cmd.hdr, MACIF_REMAIN_ON_CHANNEL_CMD, sizeof(cmd));
 
@@ -2487,7 +2743,18 @@ static int wpa_gdwifi_remain_on_channel(void *priv, unsigned int freq, unsigned 
     cmd.freq = freq;
     cmd.sock = drv->gdrv->link->sock_send;
 
+/* GD modified */
+    resp.status = MACIF_STATUS_ERROR;
     macif_cntrl_cmd_send(&cmd.hdr, &resp.hdr);
+
+    /* LMAC rejects a new ROC while another one is in progress; report the
+     * failure so that wpa_supplicant does not wait for a ROC event forever. */
+    if (resp.status != MACIF_STATUS_SUCCESS) {
+        wpa_printf(MSG_DEBUG, "GDWIFI: ROC request failed (freq=%u duration=%u)",
+                   freq, duration);
+        return -1;
+    }
+/* GD modified end */
 
     return 0;
 }
@@ -2509,7 +2776,8 @@ static int wpa_gdwifi_cancel_remain_on_channel(void *priv)
 
 static int wpa_gdwifi_send_action(void *priv, unsigned int freq, unsigned int wait,
                 const u8 *dst, const u8 *src, const u8 *bssid,
-                const u8 *data, size_t data_len, int no_cck)
+                const u8 *data, size_t data_len, int no_cck,
+                int link_id)
 {
     struct wpa_gdwifi_driver_itf_data *drv = priv;
     struct wpa_gdwifi_tx_frame *tx_frame = NULL;
@@ -2530,6 +2798,16 @@ static int wpa_gdwifi_send_action(void *priv, unsigned int freq, unsigned int wa
     os_memcpy(hdr->addr2, src, ETH_ALEN);
     os_memcpy(hdr->addr3, bssid, ETH_ALEN);
 
+    if (data_len >= 2) {
+        wpa_gdwifi_trace_action_frame("TX", drv->vif_idx, src, dst,
+                          data[0], data[1], IEEE80211_HDRLEN + data_len);
+    }
+
+/* GD modified */
+    /* 2.4G-only MAC asserts on TXU_CNTRL_MGMT_NO_CCK (txu_cntrl.c),
+     * e.g. NAN USD SDF requests no_cck=1, so always allow CCK rates. */
+    no_cck = 0;
+/* GD modified end */
     if (wifi_send_80211_frame(drv->vif_idx, tx_frame->data, IEEE80211_HDRLEN + data_len, no_cck, cb, tx_frame) == 0)
         return -1;
 
@@ -2560,7 +2838,7 @@ static int wpa_gdwifi_probe_req_report(void *priv, int report)
 #if 0//def CFG_WIFI_CONCURRENT
 extern struct wpa_global *g_wpa_global;
 extern int wpa_supplicant_global_iface_remove(struct wpa_global *global,
-					      char *cmd);
+                          char *cmd);
 static int wpa_gdwifi_driver_suspend_ap(void *priv, u8 vif_idx, int freq)
 {
      struct wifi_ip_addr_cfg softap_ip_cfg;
@@ -2706,10 +2984,41 @@ static int wpa_gdwifi_dpp_listen(void *priv, bool enable)
 #endif
 
 #ifdef CFG_80211R
+static int wpa_gdwifi_send_ft_auth_cmd(struct wpa_gdwifi_driver_itf_data *drv)
+{
+    struct macif_cmd_connect cmd;
+    struct macif_cmd_resp resp;
+
+    if (!drv->ft_ies || !drv->ft_ies_len)
+        return -1;
+
+    os_memset(&cmd, 0, sizeof(cmd));
+    os_memset(&resp, 0, sizeof(resp));
+
+    wpa_gdwifi_msg_hdr_init(drv, &cmd.hdr, MACIF_FT_AUTH_CMD, sizeof(cmd));
+    cmd.vif_idx = drv->vif_idx;
+    cmd.ie = drv->ft_ies;
+    cmd.ie_len = drv->ft_ies_len;
+
+    if (macif_cntrl_cmd_send(&cmd.hdr, &resp.hdr) ||
+        (resp.status != MACIF_STATUS_SUCCESS)) {
+        wpa_printf(MSG_INFO, "FT: send_auth fail vif=%d ie=%u st=%u",
+             drv->vif_idx,
+             (unsigned int)cmd.ie_len,
+             (unsigned int)resp.status);
+        return -1;
+    }
+
+    drv->ft_method = WPA_FT_OVER_NONE;
+
+    return 0;
+}
+
 static int wpa_gdwifi_update_ft_ies(void *priv, const u8 *md,
                 const u8 *ies, size_t ies_len)
 {
     struct wpa_gdwifi_driver_itf_data *drv = priv;
+    (void)md;
 
     // release old ft ies
     os_free(drv->ft_ies);
@@ -2722,6 +3031,26 @@ static int wpa_gdwifi_update_ft_ies(void *priv, const u8 *md,
             return -1;
         os_memcpy(drv->ft_ies, ies, ies_len);
         drv->ft_ies_len = ies_len;
+
+        wpa_printf(MSG_DEBUG,
+               "FT: update_ies vif=%d m=%u ie=%u",
+               drv->vif_idx, drv->ft_method,
+               (unsigned int)ies_len);
+
+        /*
+         * FW enters SM_FT_OVER_AIR before delivering FT_AUTH_EVENT.
+         * Once supplicant updates FT IEs, send FT_AUTH_RSP immediately.
+         */
+        if (drv->ft_method == WPA_FT_OVER_AIR) {
+            wpa_printf(MSG_DEBUG,
+                   "FT: send_auth_after_update vif=%d",
+                   drv->vif_idx);
+            return wpa_gdwifi_send_ft_auth_cmd(drv);
+        }
+
+        wpa_printf(MSG_DEBUG,
+               "FT: defer_auth_after_update vif=%d m=%u",
+               drv->vif_idx, drv->ft_method);
     }
 
     return 0;
@@ -2731,24 +3060,20 @@ static int wpa_gdwifi_authenticate(void *priv,
                 struct wpa_driver_auth_params *params)
 {
     struct wpa_gdwifi_driver_itf_data *drv = priv;
-    struct macif_cmd_connect cmd;
-    struct macif_cmd_resp resp;
+    (void)params;
 
-    if (drv->ft_method == WPA_FT_OVER_AIR) {
-        wpa_gdwifi_msg_hdr_init(drv, &cmd.hdr, MACIF_FT_AUTH_CMD, sizeof(cmd));
-
-        cmd.vif_idx = drv->vif_idx;
-        if (drv->ft_ies && drv->ft_ies_len) {
-            cmd.ie = drv->ft_ies;
-            cmd.ie_len = drv->ft_ies_len;
-        }
-
-        macif_cntrl_cmd_send(&cmd.hdr, &resp.hdr);
-
-        drv->ft_method = WPA_FT_OVER_NONE;
+    /* SM_FT_AUTH_RSP is only valid while FW SM state is SM_FT_OVER_AIR. */
+    if (drv->ft_method != WPA_FT_OVER_AIR) {
+        wpa_printf(MSG_DEBUG,
+               "FT: skip_auth vif=%d m=%u alg=0x%x ie=%u lsc=%d",
+               drv->vif_idx, drv->ft_method,
+               params ? params->auth_alg : 0,
+               params ? (unsigned int)params->ie_len : 0,
+               params ? params->local_state_change : 0);
+        return 0;
     }
 
-    return 0;
+    return wpa_gdwifi_send_ft_auth_cmd(drv);
 }
 #endif
 
@@ -2792,6 +3117,12 @@ const struct wpa_driver_ops wpa_driver_gdwifi_ops = {
     .remain_on_channel = wpa_gdwifi_remain_on_channel,
     .cancel_remain_on_channel = wpa_gdwifi_cancel_remain_on_channel,
     .probe_req_report = wpa_gdwifi_probe_req_report,
+/* GD modified */
+#elif defined(CONFIG_NAN_USD)
+    /* NAN USD listen/TX relies on remain-on-channel */
+    .remain_on_channel = wpa_gdwifi_remain_on_channel,
+    .cancel_remain_on_channel = wpa_gdwifi_cancel_remain_on_channel,
+/* GD modified end */
 #endif
 #if 0//def CFG_WIFI_CONCURRENT
     .suspend_ap = wpa_gdwifi_driver_suspend_ap,

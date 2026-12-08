@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -45,6 +45,10 @@ typedef struct
     void (*input_key_req)(uint8_t conn_idx);
 
     void (*key_cfm_req)(uint8_t conn_idx, uint32_t key);
+
+    void (*key_display)(uint8_t conn_idx, uint32_t key);
+
+    void (*encrypted)(uint8_t conn_idx);
 } app_sec_callbacks;
 
 

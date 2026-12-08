@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -86,7 +86,7 @@ void spi_tx_idle_wait(void);
 void spi_rx_flush(void);
 
 void spi_handshake_gpio_config(void);
-void spi_handshake_rising_trigger(void);
+void spi_handshake_rising_trigger(bool from_isr);
 
 #ifdef CONFIG_SPI_3_WIRED
 void spi_nss_gpio_config(void);
