@@ -1,7 +1,7 @@
 /*
  * Wrapper functions for crypto libraries
  * Copyright (c) 2004-2017, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -218,7 +218,7 @@ int crypto_hash_finish(struct crypto_hash *ctx, u8 *hash, size_t *len);
 
 enum crypto_cipher_alg {
 	CRYPTO_CIPHER_NULL = 0, CRYPTO_CIPHER_ALG_AES, CRYPTO_CIPHER_ALG_3DES,
-	CRYPTO_CIPHER_ALG_DES, CRYPTO_CIPHER_ALG_RC2, CRYPTO_CIPHER_ALG_RC4
+	CRYPTO_CIPHER_ALG_DES, CRYPTO_CIPHER_ALG_RC4
 };
 
 struct crypto_cipher;
@@ -1416,7 +1416,7 @@ int crypto_pkcs5_pbkdf2_hmac(int alg,
                               const unsigned char *password,
                               size_t plen, const unsigned char *salt, size_t slen,
                               unsigned int iteration_count,
-                              uint32_t key_length, unsigned char *output);
+                              size_t key_length, unsigned char *output);
 
 int crypto_base64_encode(unsigned char *dst, size_t dlen, size_t *olen,
                             const unsigned char *src, size_t slen);

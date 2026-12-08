@@ -1,7 +1,7 @@
 /* coap_subscribe.c -- subscription handling for CoAP
  *                see RFC7641
  *
- * Copyright (C) 2010-2019,2022-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010-2019,2022-2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -227,6 +227,8 @@ coap_persist_observe_add_lkd(coap_context_t *context,
       goto oscore_fail;
     oscore_key_id.length = oscore_cbor_get_element_size(&info_buf,
                                                         &info_buf_len);
+    if (oscore_key_id.length > info_buf_len)
+      goto oscore_fail;
     oscore_key_id.s = info_buf;
     info_buf += oscore_key_id.length;
 
@@ -235,6 +237,8 @@ coap_persist_observe_add_lkd(coap_context_t *context,
     if (ret == CBOR_BYTE_STRING) {
       id_context.length = oscore_cbor_get_element_size(&info_buf,
                                                        &info_buf_len);
+      if (id_context.length > info_buf_len)
+        goto oscore_fail;
       id_context.s = info_buf;
       info_buf += id_context.length;
       have_id_context = 1;
@@ -248,6 +252,8 @@ coap_persist_observe_add_lkd(coap_context_t *context,
     ret = oscore_cbor_get_next_element(&info_buf, &info_buf_len);
     if (ret == CBOR_BYTE_STRING) {
       aad.length = oscore_cbor_get_element_size(&info_buf, &info_buf_len);
+      if (aad.length > info_buf_len)
+        goto oscore_fail;
       aad.s = info_buf;
       info_buf += aad.length;
       have_aad = 1;
@@ -262,6 +268,8 @@ coap_persist_observe_add_lkd(coap_context_t *context,
     if (ret == CBOR_BYTE_STRING) {
       partial_iv.length = oscore_cbor_get_element_size(&info_buf,
                                                        &info_buf_len);
+      if (partial_iv.length > info_buf_len)
+        goto oscore_fail;
       partial_iv.s = info_buf;
       info_buf += partial_iv.length;
       have_partial_iv = 1;
@@ -276,6 +284,8 @@ coap_persist_observe_add_lkd(coap_context_t *context,
     if (ret == CBOR_BYTE_STRING) {
       nonce.length = oscore_cbor_get_element_size(&info_buf,
                                                   &info_buf_len);
+      if (nonce.length > info_buf_len)
+        goto oscore_fail;
       nonce.s = info_buf;
       info_buf += nonce.length;
       have_nonce = 1;
@@ -305,14 +315,14 @@ oscore_fail:
 #else /* ! COAP_OSCORE_SUPPORT */
   (void)oscore_info;
 #endif /* ! COAP_OSCORE_SUPPORT */
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return s;
 
 malformed:
   coap_log_warn("coap_persist_observe_add: discard malformed PDU\n");
 fail:
   coap_delete_string(uri_path);
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return NULL;
 }
 
@@ -952,24 +962,33 @@ coap_op_dyn_resource_load_disk(coap_context_t *ctx) {
                           raw_packet->length, request)) {
         goto fail;
       }
-      if (!ctx->unknown_resource->handler[request->code-1])
+      r = ctx->unknown_resource;
+      if (!r->handler[request->code-1])
         goto fail;
       response = coap_pdu_init(0, 0, 0, 0);
       if (!response)
         goto fail;
       query = coap_get_query(request);
       /* Call the application handler to set up this dynamic resource */
-      coap_lock_callback_release(ctx,
-                                 ctx->unknown_resource->handler[request->code-1](ctx->unknown_resource,
-                                     session, request,
-                                     query, response),
-                                 /* context is being freed off */
-                                 goto fail);
+      if (r->flags & COAP_RESOURCE_SAFE_REQUEST_HANDLER) {
+        coap_lock_callback_release(ctx, r->handler[request->code-1](r,
+                                                                    session, request,
+                                                                    query, response),
+                                   /* context is being freed off */
+                                   goto fail);
+      } else {
+        coap_lock_specific_callback_release(&r->lock,
+                                            r->handler[request->code-1](r,
+                                                session, request,
+                                                query, response),
+                                            /* context is being freed off */
+                                            goto fail);
+      }
       coap_delete_string(query);
       query = NULL;
-      coap_delete_pdu(request);
+      coap_delete_pdu_lkd(request);
       request = NULL;
-      coap_delete_pdu(response);
+      coap_delete_pdu_lkd(response);
       response = NULL;
     }
     coap_delete_string(name);
@@ -979,8 +998,8 @@ fail:
   coap_delete_string(name);
   coap_delete_binary(raw_packet);
   coap_delete_string(query);
-  coap_delete_pdu(request);
-  coap_delete_pdu(response);
+  coap_delete_pdu_lkd(request);
+  coap_delete_pdu_lkd(response);
   fclose(fp_orig);
   coap_free_type(COAP_SESSION, session);
 }

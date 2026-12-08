@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -78,9 +78,10 @@ extern os_mutex_t spi_master_send_mutex;
                                     spi_disable();                      \
                                 } while(0)
 
+/* enable SPI first so SCK settles at CPOL level before NSS goes low */
 #define SET_AT_SPI_NSS_LOW()    do {                                    \
-                                    gpio_bit_reset(GPIOA, GPIO_PIN_4);  \
                                     spi_enable();                       \
+                                    gpio_bit_reset(GPIOA, GPIO_PIN_4);  \
                                 } while(0)
 #else
 #define SET_AT_SPI_NSS_HIGH()
@@ -122,8 +123,14 @@ int spi_manager_stat_get(void)
 
 void wait_handshake_pin_idle(void)
 {
-    while (gpio_input_bit_get(HANDSHAKE_GPIO, HANDSHAKE_PIN) == SET);
-    return;
+    uint32_t wait_ms = 0;
+
+    while (gpio_input_bit_get(HANDSHAKE_GPIO, HANDSHAKE_PIN) == SET) {
+        sys_ms_sleep(1);
+        if (++wait_ms % 1000 == 0) {
+            app_print("handshake pin stays high %u ms\r\n", wait_ms);
+        }
+    }
 }
 
 static int32_t spi_hw_lock(void)
@@ -150,14 +157,17 @@ static int spi_master_init(void)
     rcu_periph_clock_enable(RCU_SPI);
 
 #ifndef CONFIG_SPI_3_WIRED
+    /* PA4 as NSS, drive high before output so SCK glitches below don't clock the slave */
+    gpio_bit_set(SPI_NSS_GPIO, SPI_NSS_PIN);
+    gpio_mode_set(SPI_NSS_GPIO, GPIO_MODE_OUTPUT, GPIO_PUPD_PULLUP, SPI_NSS_PIN);
+    gpio_output_options_set(SPI_NSS_GPIO, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, SPI_NSS_PIN);
+
     /* SPI GPIO config:MOSI/PA0, MISO/PA1, SCK/PA2*/
     gpio_af_set(SPI_SCK_GPIO, SPI_AF_NUM, SPI_MOSI_PIN |SPI_MISO_PIN |SPI_SCK_PIN);
-    gpio_mode_set(SPI_SCK_GPIO, GPIO_MODE_AF, GPIO_PUPD_NONE, SPI_MOSI_PIN |SPI_MISO_PIN |SPI_SCK_PIN);
+    gpio_mode_set(SPI_SCK_GPIO, GPIO_MODE_AF, GPIO_PUPD_NONE, SPI_MOSI_PIN |SPI_MISO_PIN);
+    /* keep SCK high (CPOL=1) while SPI is disabled */
+    gpio_mode_set(SPI_SCK_GPIO, GPIO_MODE_AF, GPIO_PUPD_PULLUP, SPI_SCK_PIN);
     gpio_output_options_set(SPI_SCK_GPIO, GPIO_OTYPE_PP, GPIO_OSPEED_10MHZ, SPI_MOSI_PIN |SPI_MISO_PIN |SPI_SCK_PIN);
-
-    /* PA4 as NSS */
-    gpio_mode_set(SPI_NSS_GPIO, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, SPI_NSS_PIN);
-    gpio_output_options_set(SPI_NSS_GPIO, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, SPI_NSS_PIN);
 #else
     /* SPI GPIO config:MOSI/PA0, MISO/PA1, SCK/PA2 */
     gpio_af_set(SPI_SCK_GPIO, SPI_AF_NUM, SPI_MOSI_PIN |SPI_MISO_PIN |SPI_SCK_PIN);
@@ -240,7 +250,8 @@ static void spi_master_handshake_pin_config(void)
     rcu_periph_clock_enable(RCU_GPIOA);
     rcu_periph_clock_enable(RCU_SYSCFG);
 
-    gpio_mode_set(HANDSHAKE_GPIO, GPIO_MODE_INPUT, GPIO_PUPD_NONE, HANDSHAKE_PIN);
+    /* keep handshake low while slave is in reset */
+    gpio_mode_set(HANDSHAKE_GPIO, GPIO_MODE_INPUT, GPIO_PUPD_PULLDOWN, HANDSHAKE_PIN);
     eclic_irq_enable(EXTI10_15_IRQn, 9, 0);
     syscfg_exti_line_config(EXTI_SOURCE_GPIOA, (uint8_t) HANDSHAKE_PIN);
     exti_init(EXTI_12, EXTI_INTERRUPT, EXTI_TRIG_RISING);

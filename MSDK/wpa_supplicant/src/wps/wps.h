@@ -1,7 +1,6 @@
 /*
  * Wi-Fi Protected Setup
  * Copyright (c) 2007-2016, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -930,7 +929,7 @@ struct wpabuf * wps_er_nfc_handover_sel(struct wps_er *er,
 int wps_dev_type_str2bin(const char *str, u8 dev_type[WPS_DEV_TYPE_LEN]);
 char * wps_dev_type_bin2str(const u8 dev_type[WPS_DEV_TYPE_LEN], char *buf,
 			    size_t buf_len);
-void uuid_gen_by_mac_addr(const u8 *mac_addr, u8 *uuid); /* GD modify */
+void uuid_gen_mac_addr(const u8 *mac_addr, u8 *uuid);
 u16 wps_config_methods_str2bin(const char *str);
 struct wpabuf * wps_build_nfc_pw_token(u16 dev_pw_id,
 				       const struct wpabuf *pubkey,
@@ -1106,4 +1105,3 @@ static inline int wps_validate_upnp_set_selected_registrar(
 #endif /* CONFIG_WPS_STRICT */
 
 #endif /* WPS_H */
-

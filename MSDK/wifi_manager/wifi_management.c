@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -45,6 +45,7 @@ OF SUCH DAMAGE.
 #include "wifi_net_ip.h"
 #include "wifi_init.h"
 #include "dbg_print.h"
+#include "wifi_nan_usd.h"
 
 /*============================ MACROS ========================================*/
 #define STATE_MACHINE_DATA struct wifi_management_sm_data
@@ -167,6 +168,29 @@ static int mgmt_post_scan_done(uint8_t vif_idx, uint16_t reason)
 }
 
 /*!
+    \brief      Start the scan requested by WIFI_MGMT_EVENT_SCAN_CMD
+    \param[in]  sm: pointer to the state machine data
+    \param[out] none
+    \retval     none
+*/
+static void mgmt_sm_scan_start(wifi_management_sm_data_t *sm)
+{
+    int ret;
+
+    if (sm->param)
+        ret = wifi_netlink_scan_set_with_ssid(sm->vif_idx, (char *)sm->param, 0xFF);
+    else if (sm->reason & WIFI_MGMT_SCAN_FLAG_PASSIVE)
+        ret = wifi_netlink_scan_set_passive(sm->vif_idx, 0xFF);
+    else
+        ret = wifi_netlink_scan_set(sm->vif_idx, 0xFF);
+
+    if (ret) {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
+        mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
+    }
+}
+
+/*!
     \brief      Post event MGMT_WAIT_EVT_AP_START_DONE to queue mgmt_wait_queue
     \param[in]  vif_idx: index of the wifi vif
     \param[in]  reason: reason of event
@@ -256,8 +280,7 @@ static void mgmt_dhcp_polling(void *eloop_data, void *user_ctx)
         eloop_timeout_register(WIFI_MGMT_DHCP_POLLING_INTERVAL, mgmt_dhcp_polling, sm, NULL);
     } else {
         wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": DHCP: IP request timeout!\r\n");
-        sm->reason = WIFI_MGMT_CONN_DHCP_FAIL;
-        eloop_event_send(sm->vif_idx, WIFI_MGMT_EVENT_DHCP_FAIL);
+        eloop_message_send(sm->vif_idx, WIFI_MGMT_EVENT_DHCP_FAIL, WIFI_MGMT_CONN_DHCP_FAIL, NULL, 0);
     }
 }
 
@@ -334,23 +357,26 @@ static void mgmt_link_status_polling(void *eloop_data, void *user_ctx)
 {
     wifi_management_sm_data_t *sm = eloop_data;
     int ret = 0;
+    uint8_t force_scan;
     struct wifi_vif_tag *wvif = vif_idx_to_wvif(sm->vif_idx);
 
     if (NULL == wvif)
         return;
 
     if (sm->preroam_enable && sm->preroam_start) {
+        force_scan = sm->preroam_force_scan_once;
         int8_t rssi = macif_vif_sta_rssi_get(sm->vif_idx);
         int8_t rssi_thresh = macif_vif_roaming_rssi_get(sm->vif_idx);
 
-        if (rssi > rssi_thresh + VIF_RSSI_HYSTERESIS) {
+        if (!force_scan && rssi > rssi_thresh + VIF_RSSI_HYSTERESIS) {
             sm->preroam_start = 0;
+            sm->preroam_force_scan_once = 0;
             sm->polling_scan_count = 0;
             sys_memset(sm->preroam_bssid_bk, 0, sizeof(sm->preroam_bssid_bk));
             return;
         }
 
-        if (sm->polling_scan_count < 10
+        if (force_scan || sm->polling_scan_count < 10
                 || (sm->polling_scan_count % WIFI_MGMT_POLLING_SCAN_TRIGGER_POINT == 0)) {
             wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": Start polling scan [%u]\r\n", sm->polling_scan_count);
 #ifdef CFG_80211R
@@ -367,6 +393,7 @@ static void mgmt_link_status_polling(void *eloop_data, void *user_ctx)
                 wifi_sm_printf(WIFI_SM_WARNING, STATE_MACHINE_DEBUG_PREFIX ": start scan failed %d\r\n", ret);
             }
             sm->polling_scan = true;
+            sm->preroam_force_scan_once = 0;
         }
 
         sm->polling_scan_count++;
@@ -401,23 +428,261 @@ static void mgmt_connect_retry(void *eloop_data, void *user_ctx)
 #ifdef CFG_80211R
 static bool mgmt_is_ft_roaming(struct mac_scan_result* candidate, struct wifi_sta *sta)
 {
+    const uint8_t *mdid;
+    bool ft_akm_match = false;
+
     if (!candidate)
         return false;
-#ifdef CONFIG_WPA_SUPPLICANT
-    if (candidate->akm & CO_BIT(MAC_AKM_FT_PSK))
-        return true;
-#else
-    if (!sta || !sta->ft)
+    if (!sta)
         return false;
 
-    if ((candidate->akm & CO_BIT(MAC_AKM_FT_PSK)) &&
-        (sys_memcmp(candidate->md_ie, sta->ft->key_mobility_domain, MAC_INFOELT_MDE_MDID_LEN) == 0))
-        return true;
+#ifdef CONFIG_WPA_SUPPLICANT
+    mdid = sta->cfg.md.mobility_domain;
+#else
+    if (!sta->ft)
+        return false;
+
+    mdid = sta->ft->key_mobility_domain;
 #endif
+
+    if (candidate->akm & CO_BIT(MAC_AKM_FT_PSK))
+        ft_akm_match = true;
+#ifdef MAC_AKM_FT_OVER_SAE
+    if (candidate->akm & CO_BIT(MAC_AKM_FT_OVER_SAE))
+        ft_akm_match = true;
+#endif
+
+    if (!ft_akm_match)
+        return false;
+
+    /* FT candidates must stay in the same mobility domain. */
+    if (sys_memcmp(candidate->md_ie, mdid, MAC_INFOELT_MDE_MDID_LEN) == 0) {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                       ": FT roaming candidate found (mdid=%02x%02x)\r\n",
+                       candidate->md_ie[0], candidate->md_ie[1]);
+        return true;
+    }
+
+    wifi_sm_printf(WIFI_SM_WARNING, STATE_MACHINE_DEBUG_PREFIX
+                   ": FT roaming candidate found, but mdid mismatch (candidate=%02x%02x local=%02x%02x)\r\n",
+                   candidate->md_ie[0], candidate->md_ie[1], mdid[0], mdid[1]);
 
     return false;
 }
 #endif /* CFG_80211R */
+
+#if defined(CFG_80211KV) || defined(CFG_80211R)
+static int mgmt_connected_candidate_find(wifi_management_sm_data_t *sm,
+                                         struct sta_cfg *sta_cfg,
+                                         struct mac_scan_result *candidate,
+                                         uint8_t *preferred_bssid,
+                                         uint8_t *has_preferred_candidate)
+{
+    int ret = -1;
+
+    *has_preferred_candidate = 0;
+    if (wifi_wpa_roam_candidate_pop(sm->vif_idx, preferred_bssid) == 0) {
+        *has_preferred_candidate = 1;
+        ret = wifi_netlink_candidate_ap_find(sm->vif_idx, preferred_bssid, sta_cfg->ssid, candidate);
+        if (ret == 0) {
+            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                           ": use kv candidate ap ("MAC_FMT")\r\n",
+                           MAC_ARG_UINT8(preferred_bssid));
+        }
+    }
+
+    if (ret != 0) {
+        ret = wifi_netlink_candidate_ap_find(sm->vif_idx, NULL, sta_cfg->ssid, candidate);
+    }
+
+    return ret;
+}
+
+static uint8_t mgmt_connected_kvr_candidate_fallback(wifi_management_sm_data_t *sm,
+                                                     struct sta_cfg *sta_cfg,
+                                                     uint8_t *preferred_bssid,
+                                                     uint8_t has_preferred_candidate)
+{
+    if (!has_preferred_candidate)
+        return 0;
+
+    /*
+     * Netlink scan cache can be temporarily empty while the 11v candidate
+     * from wpa_supplicant is still valid. In that case, try a directed
+     * connect with the cached candidate BSSID instead of rolling back
+     * immediately to the current AP.
+     */
+    if (sys_memcmp(preferred_bssid, sta_cfg->bssid, WIFI_ALEN) == 0) {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                       ": kv candidate equals current bssid, skip directed roaming\r\n");
+        return 1;
+    }
+
+    sm->polling_scan_count = 0;
+    sm->preroam_force_scan_once = 0;
+    eloop_timeout_cancel(mgmt_link_status_polling, ELOOP_ALL_CTX, ELOOP_ALL_CTX);
+#if defined(CONFIG_WPA_SUPPLICANT) && defined(CFG_80211R)
+    {
+        char roam_bssid[32];
+
+        co_snprintf(roam_bssid, sizeof(roam_bssid), MAC_FMT,
+                    MAC_ARG_UINT8(preferred_bssid));
+        if (wifi_wpa_roaming_start(sm->vif_idx, roam_bssid) == 0) {
+            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                           ": kv candidate missing in netlink cache, use ROAM command to (" MAC_FMT ")\r\n",
+                           MAC_ARG_UINT8(preferred_bssid));
+            return 1;
+        }
+
+        wifi_sm_printf(WIFI_SM_WARNING, STATE_MACHINE_DEBUG_PREFIX
+                       ": ROAM command failed, fallback to directed reconnect (" MAC_FMT ")\r\n",
+                       MAC_ARG_UINT8(preferred_bssid));
+    }
+#endif /* CONFIG_WPA_SUPPLICANT && CFG_80211R */
+    sta_cfg->channel = 0xFF;
+    sys_memcpy(sta_cfg->bssid, preferred_bssid, WIFI_ALEN);
+    sta_cfg->conn_with_bssid = true;
+    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                   ": kv candidate missing in netlink cache, try direct roaming to ("MAC_FMT")\r\n",
+                   MAC_ARG_UINT8(preferred_bssid));
+    eloop_event_send(sm->vif_idx, WIFI_MGMT_EVENT_CONNECT_CMD);
+
+    return 1;
+}
+#endif /* CFG_80211KV || CFG_80211R */
+
+#ifdef CFG_80211R
+static bool mgmt_connected_ft_candidate_valid(wifi_management_sm_data_t *sm,
+                                              struct sta_cfg *sta_cfg,
+                                              struct mac_scan_result *candidate,
+                                              bool *ft_roaming)
+{
+    *ft_roaming = mgmt_is_ft_roaming(candidate, &wifi_vif_tab[sm->vif_idx].sta);
+#ifdef CONFIG_WPA_SUPPLICANT
+    if (!*ft_roaming &&
+        wifi_vif_tab[sm->vif_idx].sta.cfg.md.mobility_domain[0] == 0 &&
+        wifi_vif_tab[sm->vif_idx].sta.cfg.md.mobility_domain[1] == 0) {
+        struct mac_scan_result current_ap;
+
+        if (wifi_netlink_candidate_ap_find(sm->vif_idx, sta_cfg->bssid, NULL, &current_ap) == 0 &&
+            (current_ap.md_ie[0] != 0 || current_ap.md_ie[1] != 0)) {
+            sys_memcpy(wifi_vif_tab[sm->vif_idx].sta.cfg.md.mobility_domain,
+                       current_ap.md_ie, MAC_INFOELT_MDE_MDID_LEN);
+            wifi_vif_tab[sm->vif_idx].sta.cfg.md.ft_capab =
+                (current_ap.md_ie[MAC_MDE_ELMT_LEN - 1] & 0xFE);
+            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                           ": sync local ft mdid from current ap (%02x%02x)\r\n",
+                           current_ap.md_ie[0], current_ap.md_ie[1]);
+            *ft_roaming = mgmt_is_ft_roaming(candidate, &wifi_vif_tab[sm->vif_idx].sta);
+        }
+    }
+#endif
+    if (!*ft_roaming) {
+        bool ft_akm_candidate = false;
+
+        if (candidate->akm & CO_BIT(MAC_AKM_FT_PSK))
+            ft_akm_candidate = true;
+#ifdef MAC_AKM_FT_OVER_SAE
+        if (candidate->akm & CO_BIT(MAC_AKM_FT_OVER_SAE))
+            ft_akm_candidate = true;
+#endif
+        if (ft_akm_candidate) {
+            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                           ": skip roaming for FT candidate due to mdid mismatch\r\n");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void mgmt_connected_ft_roam(wifi_management_sm_data_t *sm,
+                                   struct sta_cfg *sta_cfg,
+                                   struct mac_scan_result *candidate)
+{
+    int rssi;
+
+    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try FT roaming to a better AP\r\n");
+#ifdef CONFIG_WPA_SUPPLICANT
+    {
+        int rssi_base;
+        int scan_cur_rssi;
+        struct mac_scan_result current_ap;
+
+        rssi = macif_vif_sta_rssi_get(sm->vif_idx);
+        scan_cur_rssi = -128;
+        if (wifi_netlink_candidate_ap_find(sm->vif_idx, sta_cfg->bssid, NULL, &current_ap) == 0)
+            scan_cur_rssi = current_ap.rssi;
+
+        /* Use a conservative baseline to avoid roaming to a weaker AP. */
+        rssi_base = (scan_cur_rssi > rssi) ? scan_cur_rssi : rssi;
+        if (candidate->rssi >= rssi_base + WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN) {
+            char buffer[32];
+
+            sm->polling_scan_count = 0;
+            eloop_timeout_cancel(mgmt_link_status_polling, ELOOP_ALL_CTX, ELOOP_ALL_CTX);
+            co_snprintf(buffer, sizeof(buffer), MAC_FMT, MAC_ARG(candidate->bssid.array));
+            if (wifi_wpa_roaming_start(sm->vif_idx, buffer) != 0) {
+                wifi_sm_printf(WIFI_SM_WARNING, STATE_MACHINE_DEBUG_PREFIX
+                               ": FT ROAM command failed, fallback to directed reconnect ("MAC_FMT")\r\n",
+                               MAC_ARG(candidate->bssid.array));
+                sta_cfg->channel = 0xFF;
+                sys_memcpy(sta_cfg->bssid, candidate->bssid.array, WIFI_ALEN);
+                sta_cfg->conn_with_bssid = true;
+                eloop_event_send(sm->vif_idx, WIFI_MGMT_EVENT_CONNECT_CMD);
+            }
+        } else {
+            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                           ": the targe ap isn't good enough(cand=%d, macif=%d, scan_cur=%d, base=%d, gain=%d)\r\n",
+                           candidate->rssi, rssi, scan_cur_rssi, rssi_base,
+                           WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN);
+        }
+    }
+#else
+    rssi = macif_vif_sta_rssi_get(sm->vif_idx);
+    if (candidate->rssi >= rssi + WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN) {
+        struct mac_scan_result *target_ap;
+
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
+        sm->polling_scan_count = 0;
+        eloop_timeout_cancel(mgmt_link_status_polling, ELOOP_ALL_CTX, ELOOP_ALL_CTX);
+        sta_cfg->channel = wifi_freq_to_channel(candidate->chan->freq);
+        target_ap = (struct mac_scan_result *)sys_malloc(sizeof(struct mac_scan_result));
+        if (target_ap == NULL) {
+            wifi_sm_printf(WIFI_SM_ERROR, STATE_MACHINE_DEBUG_PREFIX ": Failed to allocate memory for target AP\r\n");
+            return;
+        }
+        sys_memcpy(target_ap, candidate, sizeof(struct mac_scan_result));
+        wifi_sm_printf(WIFI_SM_INFO, STATE_MACHINE_DEBUG_PREFIX ": target AP found ("MAC_FMT")\r\n", MAC_ARG(candidate->bssid.array));
+        if (eloop_message_send(sm->vif_idx, WIFI_MGMT_EVENT_FT_ROAMING_CMD, 0,
+                (uint8_t *)target_ap, sizeof(struct mac_scan_result))) {
+            sys_mfree(target_ap);
+        }
+    } else {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": the targe ap isn't good enough(%d - %d < %d)\r\n",
+            candidate->rssi, rssi, WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN);
+    }
+#endif
+}
+#endif /* CFG_80211R */
+
+static void mgmt_connected_normal_roam(wifi_management_sm_data_t *sm,
+                                       struct sta_cfg *sta_cfg,
+                                       struct mac_scan_result *candidate)
+{
+    int rssi;
+
+    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
+    rssi = macif_vif_sta_rssi_get(sm->vif_idx);
+    if (candidate->rssi >= rssi + WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN) {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
+        sta_cfg->channel = wifi_freq_to_channel(candidate->chan->freq);
+        eloop_event_send(sm->vif_idx, WIFI_MGMT_EVENT_CONNECT_CMD);
+    } else {
+        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": the targe ap isn't good enough(%d - %d < %d)\r\n",
+            candidate->rssi, rssi, WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN);
+    }
+}
 
 /*!
     \brief      Indicate that scan done in connection process
@@ -429,7 +694,11 @@ static void mgmt_connected_scan_done(wifi_management_sm_data_t *sm)
 {
     struct sta_cfg *sta_cfg = &wifi_vif_tab[sm->vif_idx].sta.cfg;
     struct mac_scan_result candidate;
-    int rssi, ret;
+#if defined(CFG_80211KV) || defined(CFG_80211R)
+    uint8_t preferred_bssid[WIFI_ALEN];
+    uint8_t has_preferred_candidate = 0;
+#endif
+    int ret;
 #ifdef CFG_80211R
     bool ft_roaming;
 #endif /* CFG_80211R */
@@ -438,14 +707,22 @@ static void mgmt_connected_scan_done(wifi_management_sm_data_t *sm)
 
     sm->polling_scan = false;
 
+#if defined(CFG_80211KV) || defined(CFG_80211R)
+    ret = mgmt_connected_candidate_find(sm, sta_cfg, &candidate, preferred_bssid, &has_preferred_candidate);
+#else
     ret = wifi_netlink_candidate_ap_find(sm->vif_idx, NULL, sta_cfg->ssid, &candidate);
+#endif
+
     if (ret) {
-        /* Not find any ap with the same ssid. Do nothing. */
+#if defined(CFG_80211KV) || defined(CFG_80211R)
+        mgmt_connected_kvr_candidate_fallback(sm, sta_cfg, preferred_bssid, has_preferred_candidate);
+#endif /* CFG_80211KV || CFG_80211R */
         return;
     }
 
 #ifdef CFG_80211R
-    ft_roaming = mgmt_is_ft_roaming(&candidate, &wifi_vif_tab[sm->vif_idx].sta);
+    if (!mgmt_connected_ft_candidate_valid(sm, sta_cfg, &candidate, &ft_roaming))
+        return;
 #endif /* CFG_80211R */
 
     if (sys_memcmp((uint8_t *)candidate.bssid.array, sta_cfg->bssid, WIFI_ALEN) == 0) {
@@ -456,47 +733,11 @@ static void mgmt_connected_scan_done(wifi_management_sm_data_t *sm)
 
 #ifdef CFG_80211R
     if (ft_roaming) {
-        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try FT roaming to a better AP\r\n");
-        sm->polling_scan_count = 0;
-        eloop_timeout_cancel(mgmt_link_status_polling, ELOOP_ALL_CTX, ELOOP_ALL_CTX);
-#ifdef CONFIG_WPA_SUPPLICANT
-        char buffer[32];
-        co_snprintf(buffer, sizeof(buffer), MAC_FMT, MAC_ARG(candidate.bssid.array));
-        wifi_wpa_roaming_start(sm->vif_idx, buffer);
-#else
-        rssi = macif_vif_sta_rssi_get(sm->vif_idx);
-        if (candidate.rssi >= rssi + WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN) {
-            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
-            sta_cfg->channel = wifi_freq_to_channel(candidate.chan->freq);
-            struct mac_scan_result *target_ap = (struct mac_scan_result *)sys_malloc(sizeof(struct mac_scan_result));
-            if (target_ap == NULL) {
-                wifi_sm_printf(WIFI_SM_ERROR, STATE_MACHINE_DEBUG_PREFIX ": Failed to allocate memory for target AP\r\n");
-                return;
-            }
-            sys_memcpy(target_ap, &candidate, sizeof(struct mac_scan_result));
-            wifi_sm_printf(WIFI_SM_INFO, STATE_MACHINE_DEBUG_PREFIX ": target AP found ("MAC_FMT")\r\n", MAC_ARG(candidate.bssid.array));
-            if (eloop_message_send(sm->vif_idx, WIFI_MGMT_EVENT_FT_ROAMING_CMD, 0,
-                    (uint8_t *)target_ap, sizeof(struct mac_scan_result))) {
-                sys_mfree(target_ap);
-            }
-        } else {
-            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": the targe ap isn't good enough(%d - %d < %d)\r\n",
-                candidate.rssi, rssi, WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN);
-        }
-#endif
+        mgmt_connected_ft_roam(sm, sta_cfg, &candidate);
     } else
 #endif /* CFG_80211R */
     {
-        wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
-        rssi = macif_vif_sta_rssi_get(sm->vif_idx);
-        if (candidate.rssi >= rssi + WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN) {
-            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": try roaming to a better AP\r\n");
-            sta_cfg->channel = wifi_freq_to_channel(candidate.chan->freq);
-            eloop_event_send(sm->vif_idx, WIFI_MGMT_EVENT_CONNECT_CMD);
-        } else {
-            wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": the targe ap isn't good enough(%d - %d < %d)\r\n",
-                candidate.rssi, rssi, WIFI_MGMT_ROAMING_RSSI_RELATIVE_GAIN);
-        }
+        mgmt_connected_normal_roam(sm, sta_cfg, &candidate);
     }
 }
 
@@ -507,6 +748,7 @@ static void mgmt_preroam_rollback(wifi_management_sm_data_t *sm)
 
     if (sm->preroam_start && sys_memcmp(sm->preroam_bssid_bk, zero_addr, WIFI_ALEN)) {
         sm->preroam_start = 0;
+        sm->preroam_force_scan_once = 0;
         sm->polling_scan_count = 0;
         sta_cfg->channel = 0xFF;
         sys_memcpy(sta_cfg->bssid, sm->preroam_bssid_bk, WIFI_ALEN);
@@ -613,6 +855,7 @@ static int mgmt_switch_mode(wifi_management_sm_data_t *sm)
     switch (prev_type) {
     case WVIF_STA:
         SM_ENTER(MAINTAIN_CONNECTION, IDLE);
+        sys_ms_sleep(100);
         wifi_wpa_sta_pmksa_cache_flush(vif_idx, 1);
         break;
 #ifdef CFG_SOFTAP
@@ -864,6 +1107,7 @@ SM_STATE(MAINTAIN_CONNECTION, CONNECTED)
     wifi_sm_printf(WIFI_SM_INFO, STATE_MACHINE_DEBUG_PREFIX ": start polling link status\r\n");
 
     sm->preroam_start = 0;
+    sm->preroam_force_scan_once = 0;
     sm->polling_scan_count = 0;
     sys_memset(sm->preroam_bssid_bk, 0, sizeof(sm->preroam_bssid_bk));
     sta->cfg.conn_with_bssid = false;  // clear here to find the same ssid with higher rssi after disconnect
@@ -889,17 +1133,7 @@ SM_STEP(MAINTAIN_CONNECTION)
     } else if (GET_SM_STATE(MAINTAIN_CONNECTION) == MAINTAIN_CONNECTION_IDLE) {
         switch (sm->event) {
         case WIFI_MGMT_EVENT_SCAN_CMD:
-            if (sm->param) {
-                if (wifi_netlink_scan_set_with_ssid(sm->vif_idx, (char *)sm->param, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            } else {
-                if (wifi_netlink_scan_set(sm->vif_idx, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            }
+            mgmt_sm_scan_start(sm);
             break;
         case WIFI_MGMT_EVENT_CONNECT_CMD:
             if (sm->param)
@@ -1201,17 +1435,7 @@ SM_STEP(MAINTAIN_CONNECTION)
     } else if (GET_SM_STATE(MAINTAIN_CONNECTION) == MAINTAIN_CONNECTION_CONNECTED) {
         switch (sm->event) {
         case WIFI_MGMT_EVENT_SCAN_CMD:
-            if (sm->param) {
-                if (wifi_netlink_scan_set_with_ssid(sm->vif_idx, (char *)sm->param, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            } else {
-                if (wifi_netlink_scan_set(sm->vif_idx, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            }
+            mgmt_sm_scan_start(sm);
             break;
         case WIFI_MGMT_EVENT_CONNECT_CMD:
             sys_memcpy(&wifi_vif_tab[sm->vif_idx].sta.cfg, sm->param, sm->param_len);
@@ -1271,7 +1495,18 @@ SM_STEP(MAINTAIN_CONNECTION)
         case WIFI_MGMT_EVENT_ROAMING_START:
             if (sm->preroam_enable) {
                 struct wifi_sta *config_sta = &wifi_vif_tab[sm->vif_idx].sta;
+#ifdef CONFIG_WPA_SUPPLICANT
+                if (wifi_wpa_neighbor_rep_request(sm->vif_idx) == 0) {
+                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                                   ": 11k neighbor report request sent\r\n");
+                } else {
+                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX
+                                   ": 11k neighbor report request failed\r\n");
+                }
+#endif
                 sm->preroam_start = 1;
+                sm->preroam_force_scan_once = 1;
+                sm->polling_scan_count = 0;
                 sys_memcpy(sm->preroam_bssid_bk, config_sta->cfg.bssid, WIFI_ALEN);
                 eloop_timeout_register(1, mgmt_link_status_polling, sm, NULL);
             }
@@ -1416,17 +1651,7 @@ SM_STEP(MAINTAIN_SOFTAP)
             wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": Delete client "MAC_FMT"\r\n", MAC_ARG_UINT8(sm->param));
             break;
         case WIFI_MGMT_EVENT_SCAN_CMD:
-            if (sm->param) {
-                if (wifi_netlink_scan_set_with_ssid(sm->vif_idx, (char *)sm->param, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            } else {
-                if (wifi_netlink_scan_set(sm->vif_idx, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            }
+            mgmt_sm_scan_start(sm);
             break;
         case WIFI_MGMT_EVENT_SCAN_DONE:
             mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_SUCCESS);
@@ -1494,17 +1719,7 @@ SM_STEP(MAINTAIN_MONITOR)
     } else if (GET_SM_STATE(MAINTAIN_MONITOR) == MAINTAIN_MONITOR_STARTED) {
         switch (sm->event) {
         case WIFI_MGMT_EVENT_SCAN_CMD:
-            if (sm->param) {
-                if (wifi_netlink_scan_set_with_ssid(sm->vif_idx, (char *)sm->param, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            } else {
-                if (wifi_netlink_scan_set(sm->vif_idx, 0xFF)) {
-                    wifi_sm_printf(WIFI_SM_NOTICE, STATE_MACHINE_DEBUG_PREFIX ": start scan failed\r\n");
-                    mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_START_FAIL);
-                }
-            }
+            mgmt_sm_scan_start(sm);
             break;
         case WIFI_MGMT_EVENT_SCAN_DONE:
             mgmt_post_scan_done(sm->vif_idx, WIFI_MGMT_SCAN_SUCCESS);
@@ -1549,6 +1764,15 @@ void wifi_mgmt_cb_run_state_machine(void *eloop_data, void *user_ctx)
 
     if (event < WIFI_MGMT_EVENT_INIT)
         return;
+
+#if defined(CFG_NAN_USD) && !defined(CONFIG_WPA_SUPPLICANT)
+    if (event == WIFI_MGMT_EVENT_NAN) {
+        wifi_nan_usd_eloop_msg(vif_idx, message->reason, message->param, message->param_len);
+        if (message->param)
+            sys_mfree(message->param);
+        return;
+    }
+#endif
 
     wvif = vif_idx_to_wvif(vif_idx);
     sm = &wifi_sm_data[vif_idx];
@@ -1598,6 +1822,28 @@ exit:
 }
 
 /************************ WiFi Management Interfaces **************************/
+/*!
+    \brief      Check whether the password is a 64-char hex PSK
+    \param[in]  password: pointer to the password
+    \param[out] none
+    \retval     1 if it is a 64-char hex string, otherwise 0.
+*/
+static uint8_t mgmt_password_is_psk_hex(const char *password)
+{
+    int i;
+
+    if (password == NULL || strlen(password) != WPAS_HEX_PASSPHRASE_LEN)
+        return 0;
+
+    for (i = 0; i < WPAS_HEX_PASSPHRASE_LEN; i++) {
+        char c = password[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return 0;
+    }
+
+    return 1;
+}
+
 /*!
     \brief      Set whether to enable wifi concurrent mode
     \param[in]  enable: 0: disble; 1: enable
@@ -1669,33 +1915,37 @@ int wifi_management_roaming_get(int8_t *rssi_th)
 }
 
 /*!
-    \brief      Start wifi scan
+    \brief      Start wifi scan with the specified wait time
     \param[in]  blocked: whether block
     \param[in]  ssid: pointer to the ssid of the AP or NULL
+    \param[in]  timeout_ms: max time to wait for the scan done when blocked
+    \param[in]  flags: WIFI_MGMT_SCAN_FLAG_xxx (ignored if ssid is specified)
     \param[out] none
     \retval     0 on success and != 0 if error occured.
 */
-int wifi_management_scan(uint8_t blocked, const char *ssid)
+static int mgmt_scan_start(uint8_t blocked, const char *ssid, uint32_t timeout_ms, uint32_t flags)
 {
     uint8_t vif_idx = WIFI_VIF_INDEX_DEFAULT;
     int reason = 0;
     char *scan_ssid = NULL;
-    uint8_t ssid_len = ssid ? strlen(ssid) : 0;
-
-    WIFI_CLOSED_CHECK(1);
+    size_t ssid_len = ssid ? strlen(ssid) : 0;
 
     if (ssid_len != 0) {
+        if (ssid_len >= 255) {
+            return -1;
+        }
         scan_ssid = sys_malloc(ssid_len + 1);
         if (!scan_ssid)
             return -1;
-        strncpy(scan_ssid, ssid, ssid_len);
+        sys_memcpy(scan_ssid, ssid, ssid_len);
         scan_ssid[ssid_len] = '\0';
         ssid_len += 1;
     }
     mgmt_wait_queue_flush();
     wifi_sm_data[vif_idx].scan_blocked = blocked;
 
-    if (eloop_message_send(vif_idx, WIFI_MGMT_EVENT_SCAN_CMD, 0, (uint8_t *)scan_ssid, ssid_len)) {
+    if (eloop_message_send(vif_idx, WIFI_MGMT_EVENT_SCAN_CMD, flags,
+                           (uint8_t *)scan_ssid, (uint32_t)ssid_len)) {
         netlink_printf("MGMT: SCAN_CMD, eloop event queue full\r\n");
         wifi_sm_data[vif_idx].scan_blocked = 0;
         if (scan_ssid)
@@ -1704,11 +1954,25 @@ int wifi_management_scan(uint8_t blocked, const char *ssid)
     }
 
     if (blocked) {
-        reason = mgmt_wait_queue_fetch(vif_idx, MGMT_WAIT_EVT_SCAN_DONE, 2500);
+        reason = mgmt_wait_queue_fetch(vif_idx, MGMT_WAIT_EVT_SCAN_DONE, timeout_ms);
         if (reason != WIFI_MGMT_SCAN_SUCCESS)
             netlink_printf("MGMT: wait scan done timeout, reason %d\r\n", reason);
     }
     return reason;
+}
+
+/*!
+    \brief      Start wifi scan
+    \param[in]  blocked: whether block
+    \param[in]  ssid: pointer to the ssid of the AP or NULL
+    \param[out] none
+    \retval     0 on success and != 0 if error occured.
+*/
+int wifi_management_scan(uint8_t blocked, const char *ssid)
+{
+    WIFI_CLOSED_CHECK(1);
+
+    return mgmt_scan_start(blocked, ssid, WIFI_MGMT_SCAN_BLOCK_TIME, 0);
 }
 
 /*!
@@ -1738,7 +2002,9 @@ int wifi_management_connect(char *ssid, char *password, uint8_t blocked)
         password = NULL;
     }
 
-    if (password &&
+    uint8_t is_psk_hex = mgmt_password_is_psk_hex(password);
+
+    if (password && !is_psk_hex &&
         ((strlen(password) > WPAS_MAX_PASSPHRASE_LEN) ||
          ((strlen(password) < WPAS_MIN_PASSPHRASE_LEN) &&
          (strlen(password) != WPAS_WEP40_ASCII_LEN)))) {
@@ -1775,6 +2041,14 @@ int wifi_management_connect(char *ssid, char *password, uint8_t blocked)
     sta_cfg->mfpr = sta_cfg_prev->mfpr;
     sta_cfg->mfpr_user_setted = sta_cfg_prev->mfpr_user_setted;
     sta_cfg->pci_en = sta_cfg_prev->pci_en;
+#ifdef CFG_80211KV
+    sta_cfg->rm_enabled = 1;
+    sta_cfg->btm_enabled = 1;
+    sta_cfg->mbo_enabled = 1;
+#endif
+#ifdef CFG_80211R
+    sta_cfg->ft_enabled = 1;
+#endif
 
     /* Clear history IP if AP changed */
     if ((sta_cfg->ssid_len != sta->cfg.ssid_len)
@@ -1840,7 +2114,9 @@ int wifi_management_connect_with_bssid(uint8_t *bssid, char *password, uint8_t b
         password = NULL;
     }
 
-    if (password &&
+    uint8_t is_psk_hex = mgmt_password_is_psk_hex(password);
+
+    if (password && !is_psk_hex &&
         ((strlen(password) > WPAS_MAX_PASSPHRASE_LEN) ||
          (strlen(password) < WPAS_MIN_PASSPHRASE_LEN))) {
         netlink_printf("MGMT: password's length should not be greater than %d or less than %d!\r\n",
@@ -2052,7 +2328,7 @@ int wifi_management_disconnect(void)
     \brief      Start softap
     \param[in]  bssid: pointer to the bssid of the softap
     \param[in]  password: pointer to the password of the softap
-    \param[in]  channel: channel of the softap
+    \param[in]  channel: channel of the softap, WIFI_AP_AUTO_CHANNEL (0) to select the channel automatically
     \param[in]  auth_mode: auth_mode of the softap
     \param[in]  hidden: whether hidden
     \param[out] none
@@ -2063,6 +2339,7 @@ int wifi_management_ap_start(char *ssid, char *passwd, uint32_t channel, wifi_ap
     int vif_idx = WIFI_VIF_INDEX_DEFAULT;
     struct ap_cfg *ap_cfg = NULL;
     uint16_t reason = 0;
+    uint8_t auto_chan = 0;
 
     WIFI_CLOSED_CHECK(1);
 
@@ -2086,8 +2363,10 @@ int wifi_management_ap_start(char *ssid, char *passwd, uint32_t channel, wifi_ap
         return -2;
     }
 
-    if ((channel > 14) || (channel < 1)) {
-        netlink_printf("MGMT: channel must be 1-14\r\n");
+    if (channel == WIFI_AP_AUTO_CHANNEL) {
+        auto_chan = 1;
+    } else if ((channel > 14) || (channel < 1)) {
+        netlink_printf("MGMT: channel must be 1-14, or 0 for auto channel\r\n");
         return -3;
     }
 
@@ -2108,11 +2387,13 @@ int wifi_management_ap_start(char *ssid, char *passwd, uint32_t channel, wifi_ap
                 return -4;
             }
             if (channel != cur_channel) {
-                netlink_printf("MGMT WARNING: The STA vif is linked in channel %d. "
-                                "The softap must work under the same channel.\r\n",
-                                cur_channel);
+                if (!auto_chan)
+                    netlink_printf("MGMT WARNING: The STA vif is linked in channel %d. "
+                                    "The softap must work under the same channel.\r\n",
+                                    cur_channel);
                 channel = cur_channel;
             }
+            auto_chan = 0;
         } else {
             if (eloop_message_send(WIFI_VIF_INDEX_STA_MODE, WIFI_MGMT_EVENT_SWITCH_MODE_CMD, WVIF_STA, NULL, 0)) {
                 netlink_printf("MGMT: vif %d SWITCH_MODE_CMD, eloop event queue full\r\n", WIFI_VIF_INDEX_STA_MODE);
@@ -2121,6 +2402,42 @@ int wifi_management_ap_start(char *ssid, char *passwd, uint32_t channel, wifi_ap
         }
     }
 #endif
+
+    if (auto_chan) {
+        struct macif_ap_acs_chan_info acs[MACIF_AP_ACS_CHAN_MAX + 1];
+        uint32_t scan_flags = WIFI_MGMT_AP_ACS_SCAN_PASSIVE ? WIFI_MGMT_SCAN_FLAG_PASSIVE : 0;
+        int i;
+
+        /* Per channel survey is only recorded between ACS start and channel select */
+        if (macif_vif_ap_acs_start(MACIF_AP_ACS_CHAN_MAX))
+            netlink_printf("MGMT: ACS start failed, select channel without channel load\r\n");
+
+        /* Scan with the STA vif, then pick the cleanest channel (also ends ACS) */
+        if (mgmt_scan_start(true, NULL, WIFI_MGMT_AP_ACS_SCAN_BLOCK_TIME, scan_flags) != WIFI_MGMT_SCAN_SUCCESS)
+            netlink_printf("MGMT: ACS scan failed, select channel with existing scan results\r\n");
+        channel = macif_vif_ap_auto_channel_select(acs);
+
+        netlink_printf("ACS: ch:cost(bss+load),busy%%,noise,bss_num\r\n");
+        for (i = 1; i <= MACIF_AP_ACS_CHAN_MAX; i++) {
+            if (acs[i].cost == MACIF_AP_ACS_COST_INVALID)
+                continue;
+            netlink_printf("ACS: %2d:%u(%u+%u)", i, (unsigned int)acs[i].cost,
+                           (unsigned int)acs[i].bss_cost, (unsigned int)acs[i].load_cost);
+            if (acs[i].busy_permille != MACIF_AP_ACS_BUSY_INVALID)
+                netlink_printf(",%u.%u%%,%d", acs[i].busy_permille / 10, acs[i].busy_permille % 10,
+                               acs[i].noise_dbm);
+            else
+                netlink_printf(",-,-");
+            netlink_printf(",%u\r\n", acs[i].bss_num);
+        }
+
+        if (channel == 0) {
+            channel = WIFI_MGMT_AP_ACS_DEFAULT_CHANNEL;
+            netlink_printf("MGMT: ACS failed, use default channel %d\r\n", channel);
+        } else {
+            netlink_printf("ACS: select channel %d\r\n", channel);
+        }
+    }
 
     /* switch WVIF to AP mode */
     if (eloop_message_send(vif_idx, WIFI_MGMT_EVENT_SWITCH_MODE_CMD, WVIF_AP, NULL, 0)) {

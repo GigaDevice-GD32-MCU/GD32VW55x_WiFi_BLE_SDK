@@ -1,7 +1,7 @@
 /*
  * coap.h -- main header file for CoAP stack of libcoap
  *
- * Copyright (C) 2010-2012,2015-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010-2012,2015-2025 Olaf Bergmann <bergmann@tzi.org>
  *               2015                Carsten Schoenert <c.schoenert@t-online.de>
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -25,13 +25,13 @@
 #define LIBCOAP_PACKAGE_NAME "libcoap"
 
 /* Define the full name and version of libcoap. */
-#define LIBCOAP_PACKAGE_STRING "libcoap 4.3.5"
+#define LIBCOAP_PACKAGE_STRING "libcoap 4.3.5b"
 
 /* Define the home page for libcoap. */
 #define LIBCOAP_PACKAGE_URL "https://libcoap.net/"
 
 /* Define the version of libcoap this file belongs to. */
-#define LIBCOAP_PACKAGE_VERSION "4.3.5"
+#define LIBCOAP_PACKAGE_VERSION "4.3.5b"
 
 /* Define the numeric version identifier for libcoap */
 #define LIBCOAP_VERSION (4003005ULL)
@@ -66,8 +66,6 @@ extern "C" {
 #include "coap3/coap_time.h"
 #include "coap3/coap_uri.h"
 #include "coap3/coap_ws.h"
-
-#define gai_strerror(err) ""
 
 #ifdef __cplusplus
 }

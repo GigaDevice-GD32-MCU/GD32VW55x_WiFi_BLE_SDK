@@ -1,6 +1,6 @@
 /* coap_async.c -- state management for asynchronous messages
  *
- * Copyright (C) 2010,2011,2021-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010,2011,2021-2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -186,7 +186,7 @@ coap_free_async_sub(coap_context_t *context, coap_async_t *s) {
       coap_session_release_lkd(s->session);
     }
     if (s->pdu) {
-      coap_delete_pdu(s->pdu);
+      coap_delete_pdu_lkd(s->pdu);
       s->pdu = NULL;
     }
     coap_free_type(COAP_STRING, s);

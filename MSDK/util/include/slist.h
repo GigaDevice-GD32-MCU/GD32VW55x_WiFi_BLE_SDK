@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -62,6 +62,80 @@ struct list
     // pointer to the last element
     struct list_hdr *last;
 };
+
+/**
+ ****************************************************************************************
+ * @brief Iterate over a list.
+ *
+ * @param[out] node   struct list_hdr * -- current element
+ * @param[in]  list   struct list *     -- pointer to the list
+ *
+ * Usage:
+ *   struct list_hdr *node;
+ *   list_for_each(node, &my_list) {
+ *       // do not remove or free node here; use list_for_each_safe instead
+ *   }
+ ****************************************************************************************
+ */
+#define slist_for_each(node, list)                           \
+    for ((node) = (list)->first;                            \
+         (node) != NULL;                                    \
+         (node) = (node)->next)
+
+/**
+ ****************************************************************************************
+ * @brief Iterate over a list safely, allowing removal of the current node.
+ *
+ * Saves the next pointer into @p tmp before the loop body executes, so the
+ * current node (@p node) may be removed or freed without losing the iterator.
+ *
+ * @param[out] node   struct list_hdr * -- current element
+ * @param[out] tmp    struct list_hdr * -- temporary storage for next element
+ * @param[in]  list   struct list *     -- pointer to the list
+ *
+ * Usage:
+ *   struct list_hdr *node, *tmp;
+ *   list_for_each_safe(node, tmp, &my_list) {
+ *       // safe to call list_extract() or free(node) here
+ *   }
+ ****************************************************************************************
+ */
+#define slist_for_each_safe(node, tmp, list)                 \
+    for ((node) = (list)->first;                            \
+         (node) && ((tmp) = (node)->next, 1);               \
+         (node) = (tmp))
+
+/**
+ ****************************************************************************************
+ * @brief Remove a given element from the list.
+ *
+ * Scans the list from the head to locate @p node. If found, unlinks it and
+ * updates both the @c first and @c last pointers of @p list as needed.
+ * Does nothing if the list is empty or @p node is not in the list.
+ *
+ * @param[in] list   struct list *     -- pointer to the list
+ * @param[in] node   struct list_hdr * -- element to remove
+ *
+ * Usage:
+ *   slist_remove(&my_list, node);
+ ****************************************************************************************
+ */
+#define slist_remove(list, node)                                        \
+    do {                                                                \
+        struct list_hdr *_prev = NULL, *_curr = (list)->first;          \
+        while (_curr != NULL && _curr != (node)) {                      \
+            _prev = _curr;                                              \
+            _curr = _curr->next;                                        \
+        }                                                               \
+        if (_curr != NULL) {                                            \
+            if (_prev == NULL)                                          \
+                (list)->first = (node)->next;                           \
+            else                                                        \
+                _prev->next = (node)->next;                             \
+            if ((list)->last == (node))                                 \
+                (list)->last = _prev;                                   \
+        }                                                               \
+    } while (0)
 
 /*
  * FUNCTION DECLARATIONS

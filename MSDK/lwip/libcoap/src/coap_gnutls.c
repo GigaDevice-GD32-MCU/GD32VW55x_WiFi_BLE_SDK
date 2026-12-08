@@ -2,7 +2,7 @@
  * coap_gnutls.c -- GnuTLS Datagram Transport Layer Support for libcoap
  *
  * Copyright (C) 2017      Dag Bjorklund <dag.bjorklund@comsel.fi>
- * Copyright (C) 2018-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2018-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -471,6 +471,10 @@ coap_dtls_shutdown(void) {
   coap_dtls_set_log_level(COAP_LOG_EMERG);
 }
 
+void
+coap_dtls_thread_shutdown(void) {
+}
+
 void *
 coap_dtls_get_tls(const coap_session_t *c_session,
                   coap_tls_library_t *tls_lib) {
@@ -504,7 +508,7 @@ coap_dtls_get_log_level(void) {
  */
 void *
 coap_dtls_new_context(coap_context_t *c_context COAP_UNUSED) {
-  const char *err;
+  const char *err = "Unknown Error";
   int ret;
   coap_gnutls_context_t *g_context =
       (coap_gnutls_context_t *)
@@ -514,8 +518,8 @@ coap_dtls_new_context(coap_context_t *c_context COAP_UNUSED) {
     coap_tls_version_t *tls_version = coap_get_tls_library_version();
     const char *priority;
 
-    G_CHECK(gnutls_global_init(), "gnutls_global_init");
     memset(g_context, 0, sizeof(coap_gnutls_context_t));
+    G_CHECK(gnutls_global_init(), "gnutls_global_init");
     g_context->alpn_proto.data = gnutls_malloc(4);
     if (g_context->alpn_proto.data) {
       memcpy(g_context->alpn_proto.data, "coap", 4);
@@ -831,8 +835,12 @@ cert_verify_gnutls(gnutls_session_t g_session) {
   }
 #endif /* >= 3.6.6 */
 
-  if (cert_info.cert_list_size == 0 && !g_context->setup_data.verify_peer_cert)
-    goto ok;
+  if (cert_info.cert_list_size == 0) {
+    if (!g_context->setup_data.verify_peer_cert)
+      goto ok;
+    else
+      goto fail;
+  }
 
   G_CHECK(gnutls_certificate_verify_peers(g_session, NULL, 0, &status),
           "gnutls_certificate_verify_peers");
@@ -2387,7 +2395,6 @@ coap_dtls_send(coap_session_t *c_session,
     coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
     if (c_session->dtls_event == COAP_EVENT_DTLS_ERROR ||
         c_session->dtls_event == COAP_EVENT_DTLS_CLOSED) {
-      coap_session_disconnected_lkd(c_session, COAP_NACK_TLS_FAILED);
       ret = -1;
     }
   }
@@ -2526,9 +2533,7 @@ coap_dtls_receive(coap_session_t *c_session, const uint8_t *data,
   }
 
   if (c_session->dtls_event >= 0) {
-    /* COAP_EVENT_DTLS_CLOSED event reported in coap_session_disconnected_lkd() */
-    if (c_session->dtls_event != COAP_EVENT_DTLS_CLOSED)
-      coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
+    coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
     if (c_session->dtls_event == COAP_EVENT_DTLS_ERROR ||
         c_session->dtls_event == COAP_EVENT_DTLS_CLOSED) {
       coap_session_disconnected_lkd(c_session, COAP_NACK_TLS_FAILED);
@@ -2853,12 +2858,9 @@ coap_tls_write(coap_session_t *c_session, const uint8_t *data,
   }
 
   if (c_session->dtls_event >= 0) {
-    /* COAP_EVENT_DTLS_CLOSED event reported in coap_session_disconnected_lkd() */
-    if (c_session->dtls_event != COAP_EVENT_DTLS_CLOSED)
-      coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
+    coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
     if (c_session->dtls_event == COAP_EVENT_DTLS_ERROR ||
         c_session->dtls_event == COAP_EVENT_DTLS_CLOSED) {
-      coap_session_disconnected_lkd(c_session, COAP_NACK_TLS_FAILED);
       ret = -1;
     }
   }
@@ -2934,9 +2936,7 @@ coap_tls_read(coap_session_t *c_session, uint8_t *data, size_t data_len) {
   }
 
   if (c_session->dtls_event >= 0) {
-    /* COAP_EVENT_DTLS_CLOSED event reported in coap_session_disconnected_lkd() */
-    if (c_session->dtls_event != COAP_EVENT_DTLS_CLOSED)
-      coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
+    coap_handle_event_lkd(c_session->context, c_session->dtls_event, c_session);
     if (c_session->dtls_event == COAP_EVENT_DTLS_ERROR ||
         c_session->dtls_event == COAP_EVENT_DTLS_CLOSED) {
       coap_session_disconnected_lkd(c_session, COAP_NACK_TLS_FAILED);
@@ -2964,7 +2964,8 @@ coap_digest_setup(void) {
 
 void
 coap_digest_free(coap_digest_ctx_t *digest_ctx) {
-  gnutls_hash_deinit(digest_ctx, NULL);
+  if (digest_ctx)
+    gnutls_hash_deinit(digest_ctx, NULL);
 }
 
 int

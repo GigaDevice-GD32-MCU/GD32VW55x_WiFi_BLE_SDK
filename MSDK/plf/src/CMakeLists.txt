@@ -13,6 +13,7 @@ target_sources(bsp
         dma/dma.c
         nvds/nvds_flash.c
         raw_flash/raw_flash_api.c
+        qspi_flash/qspi_flash_api.c
         time/systime.c
         trng/trng.c
         uart/log_uart.c
@@ -21,6 +22,8 @@ target_sources(bsp
         uart/ble_uart.c
         dsp.c
         wdt/wdt.c
+        spi_i2s/spi_i2s.c
+        adc/adc.c
 )
 
 set(BSP_INCLUDE_REL_PATHS
@@ -28,12 +31,15 @@ set(BSP_INCLUDE_REL_PATHS
     dma
     nvds
     raw_flash
+    qspi_flash
     reg
     rf
     time
     trng
     uart
     wdt
+    spi_i2s
+    adc
 )
 msdk_agg_api(bsp_api ${BSP_INCLUDE_REL_PATHS})
 
@@ -51,3 +57,5 @@ target_link_libraries(bsp
 )
 
 msdk_agg_module(bsp)
+
+add_subdirectory(rf)

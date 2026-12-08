@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -298,15 +298,17 @@ int wifi_get_vif_ip(int vif_idx, struct wifi_ip_addr_cfg *cfg)
     if (!net_if)
         return -1;
 
-    if (!net_dhcp_address_obtained(net_if))
-        cfg->mode = IP_ADDR_DHCP_CLIENT;
-    else
-        cfg->mode = IP_ADDR_STATIC_IPV4;
-
     cfg->default_output = false;
 
     net_if_get_ip(net_if, &(cfg->ipv4.addr), &(cfg->ipv4.mask), &(cfg->ipv4.gw));
     net_get_dns(&(cfg->ipv4.dns));
+
+    if (net_dhcp_address_obtained(net_if))
+        cfg->mode = IP_ADDR_DHCP_CLIENT;
+    else if (cfg->ipv4.addr != 0)
+        cfg->mode = IP_ADDR_STATIC_IPV4;
+    else
+        cfg->mode = IP_ADDR_NONE;
 
     return 0;
 }

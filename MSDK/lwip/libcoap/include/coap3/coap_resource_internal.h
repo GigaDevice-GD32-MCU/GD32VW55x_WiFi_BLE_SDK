@@ -1,7 +1,7 @@
 /*
  * coap_resource_internal.h -- generic resource handling
  *
- * Copyright (C) 2010,2011,2014-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010,2011,2014-2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -17,7 +17,7 @@
 #ifndef COAP_RESOURCE_INTERNAL_H_
 #define COAP_RESOURCE_INTERNAL_H_
 
-#include "coap_internal.h"
+#include "coap_threadsafe_internal.h"
 #include "coap_uthash_internal.h"
 
 #if COAP_SERVER_SUPPORT
@@ -108,6 +108,9 @@ struct coap_resource_t {
    * the coap handler.
    */
   void *user_data;
+#if COAP_THREAD_SAFE
+  coap_lock_t lock;
+#endif /* COAP_THREAD_SAFE */
 
 };
 

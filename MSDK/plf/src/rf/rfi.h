@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -34,12 +34,13 @@ OF SUCH DAMAGE.
 #ifndef __RFI_H
 #define __RFI_H
 #include <stdint.h>
+#include <stdbool.h>
 
 void rfi_sw_spi_ctrl_enable(uint8_t enable);
 void rfi_set_spi_clk_div(void);
 void rfi_la_clk_enable(uint8_t enable);
 void rfi_set_vco(uint32_t base, uint32_t delta);
 void rfi_set_center_freq_offset(uint8_t offset);
-void rfi_init(void);
+void rfi_init(bool wifi_support, bool ble_support);
 
 #endif

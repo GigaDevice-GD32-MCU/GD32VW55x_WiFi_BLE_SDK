@@ -1,7 +1,7 @@
 /* coap_pdu.c -- CoAP PDU handling
  *
- * Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -48,6 +48,7 @@ coap_pdu_clear(coap_pdu_t *pdu, size_t size) {
     pdu->alloc_size = size;
   pdu->type = 0;
   pdu->code = 0;
+  pdu->ref = 0;
   pdu->hdr_size = 0;
   pdu->actual_token.length = 0;
   pdu->e_token_length = 0;
@@ -63,6 +64,7 @@ coap_pdu_clear(coap_pdu_t *pdu, size_t size) {
   pdu->body_total = 0;
   pdu->lg_xmit = NULL;
   pdu->session = NULL;
+  pdu->data_free = NULL;
 }
 
 #ifdef WITH_LWIP
@@ -180,15 +182,27 @@ coap_new_pdu_lkd(coap_pdu_type_t type, coap_pdu_code_t code,
   return pdu;
 }
 
-void
+COAP_API void
 coap_delete_pdu(coap_pdu_t *pdu) {
+  coap_lock_lock(NULL, return);
+  coap_delete_pdu_lkd(pdu);
+  coap_lock_unlock(NULL);
+}
+
+void
+coap_delete_pdu_lkd(coap_pdu_t *pdu) {
   if (pdu != NULL) {
+    if (pdu->ref) {
+      pdu->ref--;
+      return;
+    }
 #ifdef WITH_LWIP
     pbuf_free(pdu->pbuf);
 #else
     if (pdu->token != NULL)
       coap_free_type(COAP_PDU_BUF, pdu->token - pdu->max_hdr_size);
 #endif
+    coap_delete_binary(pdu->data_free);
     coap_free_type(COAP_PDU, pdu);
   }
 }
@@ -274,7 +288,7 @@ coap_pdu_duplicate_lkd(const coap_pdu_t *old_pdu,
   return pdu;
 
 fail:
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return NULL;
 }
 
@@ -285,10 +299,12 @@ fail:
 int
 coap_pdu_resize(coap_pdu_t *pdu, size_t new_size) {
   if (new_size > pdu->alloc_size) {
+    /* Expanding the PDU usage */
 #if !defined(WITH_LWIP)
     uint8_t *new_hdr;
     size_t offset;
 #endif
+
     if (pdu->max_size && new_size > pdu->max_size) {
       coap_log_warn("coap_pdu_resize: pdu too big\n");
       return 0;
@@ -319,8 +335,8 @@ coap_pdu_resize(coap_pdu_t *pdu, size_t new_size) {
     else
       pdu->actual_token.s = &pdu->token[2];
 #endif
+    pdu->alloc_size = new_size;
   }
-  pdu->alloc_size = new_size;
   return 1;
 }
 
@@ -634,7 +650,12 @@ coap_insert_option(coap_pdu_t *pdu, coap_option_num_t number, size_t len,
     }
     prev_number = opt_iter.number;
   }
-  assert(option != NULL);
+  if (option == NULL) {
+    /* Code is broken somewhere */
+    coap_log_warn("coap_insert_option: Broken max_opt\n");
+    return 0;
+  }
+
   /* size of option inc header to insert */
   shift = coap_opt_encode_size(number - prev_number, len);
 
@@ -1606,4 +1627,12 @@ coap_pdu_set_mid(coap_pdu_t *pdu, coap_mid_t mid) {
   assert(mid >= 0 && mid <= 0xffff);
 #endif /* UINT_MAX > 65535 */
   pdu->mid = mid;
+}
+
+coap_pdu_t *
+coap_pdu_reference_lkd(coap_pdu_t *pdu) {
+  if (pdu != NULL) {
+    ++pdu->ref;
+  }
+  return pdu;
 }

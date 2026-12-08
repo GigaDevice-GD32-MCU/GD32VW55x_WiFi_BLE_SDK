@@ -1,7 +1,7 @@
 /* coap_net.c -- CoAP context inteface
  *
- * Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org> and others
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -229,7 +229,7 @@ coap_delete_node_lkd(coap_queue_t *node) {
   if (!node)
     return 0;
 
-  coap_delete_pdu(node->pdu);
+  coap_delete_pdu_lkd(node->pdu);
   if (node->session) {
     /*
      * Need to remove out of context->sendqueue as added in by coap_wait_ack()
@@ -701,8 +701,7 @@ coap_new_context(const coap_address_t *listen_addr) {
     c->dtls_context = coap_dtls_new_context(c);
     if (!c->dtls_context) {
       coap_log_emerg("coap_init: no DTLS context available\n");
-      coap_free_context_lkd(c);
-      return NULL;
+      goto onerror;
     }
   }
 
@@ -724,11 +723,10 @@ coap_new_context(const coap_address_t *listen_addr) {
   coap_lock_unlock(c);
   return c;
 
-#if defined(COAP_EPOLL_SUPPORT) || COAP_SERVER_SUPPORT
 onerror:
+  coap_lock_unlock(c);
   coap_free_type(COAP_CONTEXT, c);
   return NULL;
-#endif /* COAP_EPOLL_SUPPORT || COAP_SERVER_SUPPORT */
 }
 
 void
@@ -1204,7 +1202,7 @@ coap_send_test_extended_token(coap_session_t *session) {
 
   token = coap_new_binary(session->max_token_size);
   if (token == NULL) {
-    coap_delete_pdu(pdu);
+    coap_delete_pdu_lkd(pdu);
     return COAP_INVALID_MID;
   }
   for (i = 0; i < session->max_token_size; i++) {
@@ -1496,7 +1494,7 @@ coap_send_lkd(coap_session_t *session, coap_pdu_t *pdu) {
       ret = coap_cancel_observe_lkd(session, &tmp, pdu->type);
       if (ret == 1) {
         /* Observe Cancel successfully sent */
-        coap_delete_pdu(pdu);
+        coap_delete_pdu_lkd(pdu);
         return ret;
       }
       /* Some mismatch somewhere - continue to send original packet */
@@ -1672,7 +1670,7 @@ coap_send_lkd(coap_session_t *session, coap_pdu_t *pdu) {
   return mid;
 
 error:
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return COAP_INVALID_MID;
 }
 
@@ -1726,13 +1724,13 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
         if (hop_limit == 1) {
           coap_log_warn("Proxy loop detected '%s'\n",
                         (char *)pdu->data);
-          coap_delete_pdu(pdu);
+          coap_delete_pdu_lkd(pdu);
           return (coap_mid_t)COAP_DROPPED_RESPONSE;
         } else if (hop_limit < 1 || hop_limit > 255) {
           /* Something is bad - need to drop this pdu (TODO or delete option) */
           coap_log_warn("Proxy return has bad hop limit count '%zu'\n",
                         hop_limit);
-          coap_delete_pdu(pdu);
+          coap_delete_pdu_lkd(pdu);
           return (coap_mid_t)COAP_DROPPED_RESPONSE;
         }
         hop_limit--;
@@ -1748,10 +1746,12 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
 
         if (pdu->used_size + 1 > pdu->max_size) {
           /* No space */
+          coap_delete_pdu_lkd(pdu);
           return (coap_mid_t)COAP_DROPPED_RESPONSE;
         }
         if (!coap_pdu_resize(pdu, pdu->used_size + 1)) {
           /* Internal error */
+          coap_delete_pdu_lkd(pdu);
           return (coap_mid_t)COAP_DROPPED_RESPONSE;
         }
         data_len = pdu->used_size - (pdu->data - pdu->token);
@@ -1762,7 +1762,7 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
              a_match[len] == ' ')) {
           coap_log_warn("Proxy loop detected '%s'\n",
                         (char *)pdu->data);
-          coap_delete_pdu(pdu);
+          coap_delete_pdu_lkd(pdu);
           return (coap_mid_t)COAP_DROPPED_RESPONSE;
         }
       }
@@ -1844,6 +1844,7 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
 
 #if COAP_OSCORE_SUPPORT
   if (session->oscore_encryption &&
+      pdu->type != COAP_MESSAGE_RST &&
       !(pdu->type == COAP_MESSAGE_ACK && pdu->code == COAP_EMPTY_CODE)) {
     /* Refactor PDU as appropriate RFC8613 */
     coap_pdu_t *osc_pdu = coap_oscore_new_pdu_encrypted_lkd(session, pdu, NULL,
@@ -1854,7 +1855,7 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
       goto error;
     }
     bytes_written = coap_send_pdu(session, osc_pdu, NULL);
-    coap_delete_pdu(pdu);
+    coap_delete_pdu_lkd(pdu);
     pdu = osc_pdu;
   } else
 #endif /* COAP_OSCORE_SUPPORT */
@@ -1884,7 +1885,7 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
   if (pdu->type != COAP_MESSAGE_CON
       || COAP_PROTO_RELIABLE(session->proto)) {
     coap_mid_t id = pdu->mid;
-    coap_delete_pdu(pdu);
+    coap_delete_pdu_lkd(pdu);
     return id;
   }
 
@@ -1901,7 +1902,7 @@ coap_send_internal(coap_session_t *session, coap_pdu_t *pdu) {
   node->timeout = coap_calc_timeout(session, r);
   return coap_wait_ack(session->context, session, node);
 error:
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return COAP_INVALID_MID;
 }
 
@@ -2132,12 +2133,12 @@ coap_read_session(coap_context_t *ctx, coap_session_t *session, coap_tick_t now)
       if (!coap_pdu_parse(session->proto, packet->payload, bytes_read, pdu)) {
         coap_handle_event_lkd(session->context, COAP_EVENT_BAD_PACKET, session);
         coap_log_warn("discard malformed PDU\n");
-        coap_delete_pdu(pdu);
+        coap_delete_pdu_lkd(pdu);
         return;
       }
 
       coap_dispatch(ctx, session, pdu);
-      coap_delete_pdu(pdu);
+      coap_delete_pdu_lkd(pdu);
       return;
     }
   } else {
@@ -2169,7 +2170,7 @@ coap_read_session(coap_context_t *ctx, coap_session_t *session, coap_tick_t now)
                 && coap_pdu_parse_opt(session->partial_pdu)) {
               coap_dispatch(ctx, session, session->partial_pdu);
             }
-            coap_delete_pdu(session->partial_pdu);
+            coap_delete_pdu_lkd(session->partial_pdu);
             session->partial_pdu = NULL;
             session->partial_read = 0;
           } else {
@@ -2187,6 +2188,7 @@ coap_read_session(coap_context_t *ctx, coap_session_t *session, coap_tick_t now)
           p += n;
           bytes_read -= n;
           if (n == len) {
+            /* Header now all in */
             size_t size = coap_pdu_parse_size(session->proto, session->read_header,
                                               hdr_size + tok_ext_bytes);
             if (size > COAP_DEFAULT_MAX_PDU_RX_SIZE) {
@@ -2215,14 +2217,16 @@ coap_read_session(coap_context_t *ctx, coap_session_t *session, coap_tick_t now)
               if (coap_pdu_parse_header(session->partial_pdu, session->proto)) {
                 coap_dispatch(ctx, session, session->partial_pdu);
               }
-              coap_delete_pdu(session->partial_pdu);
+              coap_delete_pdu_lkd(session->partial_pdu);
               session->partial_pdu = NULL;
               session->partial_read = 0;
             }
           } else {
-            session->partial_read += bytes_read;
+            /* More of the header to go */
+            session->partial_read += n;
           }
         } else {
+          /* Get in first byte of the header */
           session->read_header[0] = *p++;
           bytes_read -= 1;
           if (!coap_pdu_parse_header_size(session->proto,
@@ -2512,7 +2516,7 @@ coap_handle_dgram(coap_context_t *ctx, coap_session_t *session,
   }
 
   coap_dispatch(ctx, session, pdu);
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return 0;
 
 error:
@@ -2521,7 +2525,7 @@ error:
    * https://rfc-editor.org/rfc/rfc7252#section-4.3 MAY send RST
    */
   coap_send_rst_lkd(session, pdu);
-  coap_delete_pdu(pdu);
+  coap_delete_pdu_lkd(pdu);
   return -1;
 }
 
@@ -2730,10 +2734,11 @@ coap_new_error_response(const coap_pdu_t *request, coap_pdu_code_t code,
   response = coap_pdu_init(type, code, request->mid, size);
   if (response) {
     /* copy token */
-    if (!coap_add_token(response, request->actual_token.length,
+    if (request->actual_token.length &&
+        !coap_add_token(response, request->actual_token.length,
                         request->actual_token.s)) {
       coap_log_debug("cannot add token to error response\n");
-      coap_delete_pdu(response);
+      coap_delete_pdu_lkd(response);
       return NULL;
     }
 
@@ -3325,11 +3330,13 @@ handle_request(coap_context_t *context, coap_session_t *session, coap_pdu_t *pdu
     goto fail_response;
   }
   if (pdu->code == COAP_REQUEST_CODE_FETCH) {
-    opt = coap_check_option(pdu, COAP_OPTION_CONTENT_FORMAT, &opt_iter);
-    if (opt == NULL) {
-      /* RFC 8132 2.3.1 */
-      resp = 415;
-      goto fail_response;
+    if (coap_check_option(pdu, COAP_OPTION_OSCORE, &opt_iter) == NULL) {
+      opt = coap_check_option(pdu, COAP_OPTION_CONTENT_FORMAT, &opt_iter);
+      if (opt == NULL) {
+        /* RFC 8132 2.3.1 */
+        resp = 415;
+        goto fail_response;
+      }
     }
   }
   if (context->mcast_per_resource &&
@@ -3478,10 +3485,17 @@ handle_request(coap_context_t *context, coap_session_t *session, coap_pdu_t *pdu
     coap_log_debug("call custom handler for resource '%*.*s' (3)\n",
                    (int)resource->uri_path->length, (int)resource->uri_path->length,
                    resource->uri_path->s);
-    coap_lock_callback_release(context,
-                               h(resource, session, pdu, query, response),
-                               /* context is being freed off */
-                               goto finish);
+    if (resource->flags & COAP_RESOURCE_SAFE_REQUEST_HANDLER) {
+      coap_lock_callback_release(context,
+                                 h(resource, session, pdu, query, response),
+                                 /* context is being freed off */
+                                 goto finish);
+    } else {
+      coap_lock_specific_callback_release(&resource->lock,
+                                          h(resource, session, pdu, query, response),
+                                          /* context is being freed off */
+                                          goto finish);
+    }
   }
 
   /* Check validity of response code */
@@ -3565,8 +3579,6 @@ skip_handler:
                                COAP_SEND_INC_PDU) == COAP_INVALID_MID)
           coap_log_debug("cannot send response for mid=0x%x\n", mid);
         response = NULL;
-        if (query)
-          coap_delete_string(query);
         goto finish;
       }
 #endif /* COAP_Q_BLOCK_SUPPORT */
@@ -3609,10 +3621,8 @@ skip_handler:
                    response->mid);
     coap_show_pdu(COAP_LOG_DEBUG, response);
 drop_it_no_debug:
-    coap_delete_pdu(response);
+    coap_delete_pdu_lkd(response);
   }
-  if (query)
-    coap_delete_string(query);
 #if COAP_Q_BLOCK_SUPPORT
   if (coap_get_block_b(session, pdu, COAP_OPTION_Q_BLOCK1, &block)) {
     if (COAP_PROTO_RELIABLE(session->proto)) {
@@ -3629,14 +3639,16 @@ drop_it_no_debug:
   }
 #endif /* COAP_Q_BLOCK_SUPPORT */
 
-#if COAP_Q_BLOCK_SUPPORT || COAP_THREAD_SAFE
+#if COAP_THREAD_SAFE || COAP_Q_BLOCK_SUPPORT
 finish:
-#endif /* COAP_Q_BLOCK_SUPPORT || COAP_THREAD_SAFE */
+#endif /* COAP_THREAD_SAFE || COAP_Q_BLOCK_SUPPORT */
+  if (query)
+    coap_delete_string(query);
   coap_delete_string(uri_path);
   return;
 
 fail_response:
-  coap_delete_pdu(response);
+  coap_delete_pdu_lkd(response);
   response =
       coap_new_error_response(pdu, COAP_RESPONSE_CODE(resp),
                               &opt_filter);
@@ -3873,6 +3885,7 @@ coap_dispatch(coap_context_t *context, coap_session_t *session,
               coap_pdu_t *pdu) {
   coap_queue_t *sent = NULL;
   coap_pdu_t *response;
+  coap_pdu_t *orig_pdu = NULL;
   coap_opt_filter_t opt_filter;
   int is_ping_rst;
   int packet_is_bad = 0;
@@ -3964,12 +3977,16 @@ coap_dispatch(coap_context_t *context, coap_session_t *session,
     if (decrypt) {
       /* find message id in sendqueue to stop retransmission and get sent */
       coap_remove_from_queue(&context->sendqueue, session, pdu->mid, &sent);
+      /* Bump ref so pdu is not freed of, and keep a pointer to it */
+      orig_pdu = pdu;
+      coap_pdu_reference_lkd(orig_pdu);
       if ((dec_pdu = coap_oscore_decrypt_pdu(session, pdu)) == NULL) {
         if (session->recipient_ctx == NULL ||
             session->recipient_ctx->initial_state == 0) {
           coap_log_warn("OSCORE: PDU could not be decrypted\n");
         }
         coap_delete_node_lkd(sent);
+        coap_delete_pdu_lkd(orig_pdu);
         return;
       } else {
         session->oscore_encryption = 1;
@@ -3983,8 +4000,10 @@ coap_dispatch(coap_context_t *context, coap_session_t *session,
 
   switch (pdu->type) {
   case COAP_MESSAGE_ACK:
-    /* find message id in sendqueue to stop retransmission */
-    coap_remove_from_queue(&context->sendqueue, session, pdu->mid, &sent);
+    if (NULL == sent) {
+      /* find message id in sendqueue to stop retransmission */
+      coap_remove_from_queue(&context->sendqueue, session, pdu->mid, &sent);
+    }
 
     if (sent && session->con_active) {
       session->con_active--;
@@ -4276,9 +4295,10 @@ cleanup:
       coap_handle_event_lkd(context, COAP_EVENT_BAD_PACKET, session);
     }
   }
+  coap_delete_pdu_lkd(orig_pdu);
   coap_delete_node_lkd(sent);
 #if COAP_OSCORE_SUPPORT
-  coap_delete_pdu(dec_pdu);
+  coap_delete_pdu_lkd(dec_pdu);
 #endif /* COAP_OSCORE_SUPPORT */
 }
 
@@ -4458,7 +4478,7 @@ coap_startup(void) {
   coap_started = 1;
 
 #if COAP_THREAD_SAFE
-  coap_lock_init();
+  coap_lock_init(&global_lock);
 #endif /* COAP_THREAD_SAFE */
 
 #if defined(HAVE_WINSOCK2_H)

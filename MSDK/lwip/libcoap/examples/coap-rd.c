@@ -3,7 +3,7 @@
 /* coap -- simple implementation of the Constrained Application Protocol (CoAP)
  *         as defined in RFC 7252
  *
- * Copyright (C) 2010--2015,2022-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010--2015,2022-2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -417,7 +417,7 @@ hnd_post_rd(coap_resource_t *resource COAP_UNUSED,
     memcpy(loc + loc_size, h.s, min(h.length, LOCSIZE - loc_size - 1));
     loc_size += min(h.length, LOCSIZE - loc_size - 1);
 
-    if (ins.length && loc_size > 1) {
+    if (ins.length && min(ins.length, LOCSIZE - loc_size - 1) > 1) {
       loc[loc_size++] = '-';
       memcpy((char *)(loc + loc_size),
              ins.s, min(ins.length, LOCSIZE - loc_size - 1));
@@ -425,11 +425,11 @@ hnd_post_rd(coap_resource_t *resource COAP_UNUSED,
     }
 
   } else {      /* generate node identifier */
-    loc_size +=
-        snprintf((char *)(loc + loc_size), LOCSIZE - loc_size - 1,
-                 "%x", coap_pdu_get_mid(request));
+    snprintf((char *)(loc + loc_size), LOCSIZE - loc_size - 1,
+             "%x", coap_pdu_get_mid(request));
+    loc_size = strlen((char *)loc);
 
-    if (loc_size > 1) {
+    if (min(ins.length, LOCSIZE - loc_size - 1) > 1) {
       if (ins.length) {
         loc[loc_size++] = '-';
         memcpy((char *)(loc + loc_size),
@@ -440,10 +440,11 @@ hnd_post_rd(coap_resource_t *resource COAP_UNUSED,
         coap_tick_t now;
         coap_ticks(&now);
 
-        loc_size += snprintf((char *)(loc + loc_size),
-                             LOCSIZE - loc_size - 1,
-                             "-%x",
-                             (unsigned int)(now & (unsigned int)-1));
+        snprintf((char *)(loc + loc_size),
+                 LOCSIZE - loc_size - 1,
+                 "-%x",
+                 (unsigned int)(now & (unsigned int)-1));
+        loc_size = strlen((char *)loc);
       }
     }
   }
@@ -557,7 +558,7 @@ usage(const char *program, const char *version) {
     program = ++p;
 
   fprintf(stderr, "%s v%s -- CoRE Resource Directory implementation\n"
-          "(c) 2011-2012,2019-2024 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
+          "(c) 2011-2012,2019-2025 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
           "Build: %s\n"
           "%s\n"
           , program, version, lib_build,

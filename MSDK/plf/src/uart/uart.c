@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -346,3 +346,4 @@ void uart_rx_flush(uint32_t usart_periph)
         usart_data_receive(usart_periph);
     }
 }
+

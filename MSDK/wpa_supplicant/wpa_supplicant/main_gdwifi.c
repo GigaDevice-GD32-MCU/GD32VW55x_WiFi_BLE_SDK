@@ -1,7 +1,7 @@
 /*
  * WPA Supplicant / Example program entrypoint
  * Copyright (c) 2003-2005, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -22,7 +22,7 @@ void wpa_supplicant_main(void *env)
 	struct wpa_global *global;
 
 	memset(&params, 0, sizeof(params));
-	params.wpa_debug_level = MSG_WARNING; //MSG_DEBUG
+	params.wpa_debug_level = MSG_INFO; //MSG_DEBUG
 
     params.wpa_debug_show_keys = 0;
 
@@ -41,4 +41,3 @@ void wpa_supplicant_main(void *env)
 	wifi_wpa_send_event(WIFI_WPA_EXIT, (void *)exitcode, 0, WIFI_WPA_GLOBAL_VIF);
 	sys_task_delete(NULL);
 }
-

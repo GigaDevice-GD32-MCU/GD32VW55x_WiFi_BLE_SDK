@@ -1,7 +1,7 @@
 /*
  * wpa_supplicant/hostapd / Debug prints
  * Copyright (c) 2002-2013, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -133,9 +133,10 @@ static int syslog_priority(int level)
 int wpa_debug_open_linux_tracing(void)
 {
 	int mounts, trace_fd;
+	char path[128] = {};
 	char buf[4096] = {};
 	ssize_t buflen;
-	char *line, *tmp1, *path = NULL;
+	char *line, *tmp1;
 
 	mounts = open("/proc/mounts", O_RDONLY);
 	if (mounts < 0) {
@@ -151,29 +152,42 @@ int wpa_debug_open_linux_tracing(void)
 	}
 	buf[buflen] = '\0';
 
-	line = strtok_r(buf, "\n", &tmp1);
-	while (line) {
+	for (line = strtok_r(buf, "\n", &tmp1);
+	     line;
+	     line = strtok_r(NULL, "\n", &tmp1)) {
 		char *tmp2, *tmp_path, *fstype;
 		/* "<dev> <mountpoint> <fs type> ..." */
 		strtok_r(line, " ", &tmp2);
 		tmp_path = strtok_r(NULL, " ", &tmp2);
 		fstype = strtok_r(NULL, " ", &tmp2);
-		if (fstype && strcmp(fstype, "debugfs") == 0) {
-			path = tmp_path;
-			break;
+
+		if (!line[0] || !tmp_path || !fstype)
+			continue;
+
+		if (os_strcmp(fstype, "debugfs") == 0) {
+			os_snprintf(path, sizeof(path) - 1,
+				    "%s/tracing/trace_marker",
+				    tmp_path);
+			/*
+			 * Don't break to prefer tracefs, which if present may
+			 * mean debugfs doesn't have tracing/ (depending on the
+			 * kernel version).
+			 */
 		}
 
-		line = strtok_r(NULL, "\n", &tmp1);
+		if (os_strcmp(fstype, "tracefs") == 0) {
+			os_snprintf(path, sizeof(path) - 1, "%s/trace_marker",
+				    tmp_path);
+			break;
+		}
 	}
 
-	if (path == NULL) {
-		printf("debugfs mountpoint not found\n");
+	if (!path[0]) {
+		printf("tracefs/debugfs not found\n");
 		return -1;
 	}
 
-	snprintf(buf, sizeof(buf) - 1, "%s/tracing/trace_marker", path);
-
-	trace_fd = open(buf, O_WRONLY);
+	trace_fd = open(path, O_WRONLY);
 	if (trace_fd < 0) {
 		printf("failed to open trace_marker file\n");
 		return -1;
@@ -389,7 +403,7 @@ static void _wpa_hexdump(int level, const char *title, const u8 *buf,
 
 void wpa_hexdump(int level, const char *title, const void *buf, size_t len)
 {
-	_wpa_hexdump(level, title, buf, len, 1, 0);
+	_wpa_hexdump(level, title, buf, len, wpa_debug_show_keys, 0);
 }
 
 
@@ -592,7 +606,7 @@ int wpa_debug_open_file(const char *path)
 		return -1;
 	}
 #ifndef _WIN32
-	setvbuf(out_file, NULL, _IONBF, 0); /* GD modify */
+	setvbuf(out_file, NULL, _IOLBF, 0);
 #endif /* _WIN32 */
 #else /* CONFIG_DEBUG_FILE */
 	(void)path;
@@ -625,7 +639,7 @@ void wpa_debug_close_file(void)
 void wpa_debug_setup_stdout(void)
 {
 #ifndef _WIN32
-	setvbuf(stdout, NULL, _IONBF, 0); /* GD modify */
+	setvbuf(stdout, NULL, _IOLBF, 0);
 #endif /* _WIN32 */
 }
 
@@ -916,4 +930,3 @@ uint32_t wpa_debug_level_get(void)
     return wpa_debug_level;
 }
 /* GD modify end */
-

@@ -1,25 +1,20 @@
-cmake_minimum_required(VERSION 3.15)
+set(TINYWS_INCLUDE_REL_PATHS
+    .
+)
 
-add_library(tinyws_api INTERFACE)
-add_library(tinyws)
+msdk_agg_api(tinyws_api ${TINYWS_INCLUDE_REL_PATHS})
 
-
+add_library(tinyws STATIC)
+file(GLOB_RECURSE SRC_TINYWS  ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
 
 target_sources(tinyws
     PRIVATE
-        tinyws.c
-        ws_ssl.c
+        ${SRC_TINYWS}
 )
-
-target_include_directories(tinyws_api
-    INTERFACE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-)
-
 
 target_link_libraries(tinyws
-    lwIP_api
     tinyws_api
+    lwIP_api
     rtos_api
     riscv_api
     util_api
@@ -27,5 +22,6 @@ target_link_libraries(tinyws
     mbedtls_api
 )
 
-add_lib_api(tinyws_api)
-add_lib(tinyws)
+add_dependencies(${TARGET_EXE}
+    tinyws
+)

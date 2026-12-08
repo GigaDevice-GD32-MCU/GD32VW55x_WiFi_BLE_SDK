@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -63,7 +63,7 @@ extern const char * const wpa_cipher_str[];
 #define WIFI_WPA_EVENT_CB_CNT       2
 
 #define WIFI_WPA_TASK_PRIORITY      OS_TASK_PRIORITY(1)
-#define WIFI_WPA_TASK_STACK_SIZE    1408 // 1280
+#define WIFI_WPA_TASK_STACK_SIZE    1536 // 1408
 
 #if defined (CFG_DPP)
 // Maximum length of wpa_supplicant command (DPP connector can be very long)
@@ -713,6 +713,10 @@ char *wifi_wpa_sta_read_eap_tls_files(const char *name, size_t *len);
 #ifdef CFG_80211R
 int wifi_wpa_roaming_start(int vif_idx, char *bssid);
 #endif /* CFG_80211R */
+int wifi_wpa_send_roaming_start_event(int vif_idx);
+int wifi_wpa_neighbor_rep_request(int vif_idx);
+void wifi_wpa_roam_candidate_set(int vif_idx, const uint8_t *bssid);
+int wifi_wpa_roam_candidate_pop(int vif_idx, uint8_t *bssid);
 #else  /*CONFIG_WPA_SUPPLICANT */
 
 int wifi_wpa_rx_eapol_event(void *wvif, uint16_t type, uint8_t *data, uint32_t len);
@@ -730,6 +734,7 @@ void *wifi_wpa_sta_sae_cache_get(struct wpas_sae *w_sae);
 int wifi_wpa_eapol_info_get(int vif_idx, struct eapol_info *info);
 char * wifi_wpa_sta_cfg_ssid_get(int vif_idx, uint32_t *ssid_len);
 char * wifi_wpa_sta_cfg_passphrase_get(int vif_idx, uint32_t *pwd_len);
+uint8_t wifi_wpa_sta_cfg_is_pmk_get(int vif_idx);
 uint8_t * wifi_wpa_sta_cfg_bssid_get(int vif_idx);
 uint32_t wifi_wpa_sta_cfg_akm_get(int vif_idx);
 uint8_t wifi_wpa_sta_cfg_flush_cache_req_get(int vif_idx);
@@ -747,6 +752,10 @@ uint8_t wifi_wpa_ap_cfg_max_conn_get(struct wpas_ap *w_ap);
 int wifi_wpa_send_connect_fail_event(int vif_idx);
 int wifi_wpa_send_rx_mgmt_done_event(int vif_idx, uint8_t *param, uint32_t param_len);
 int wifi_wpa_send_disconnect_event(int vif_idx, uint8_t *param, uint32_t param_len);
+int wifi_wpa_send_roaming_start_event(int vif_idx);
+int wifi_wpa_neighbor_rep_request(int vif_idx);
+void wifi_wpa_roam_candidate_set(int vif_idx, const uint8_t *bssid);
+int wifi_wpa_roam_candidate_pop(int vif_idx, uint8_t *bssid);
 int wifi_wpa_send_eap_success_event(int vif_idx);
 int wifi_wpa_gen_wpa_or_rsn_ie(int vif_idx);
 
@@ -773,7 +782,7 @@ void wifi_wpa_wps_scan_timer(void *eloop_data, void *user_ctx);
 void *wifi_wpa_sta_ft_params_get(struct wpas_eapol *eapol);
 void wifi_wpa_sta_ft_params_free(struct wpas_eapol *eapol);
 void wifi_wpa_ft_auth_rsp(int vif_idx, void *ind_param);
-void wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len);
+int wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len);
 int wifi_wpa_ft_reassociate(int vif_idx, uint8_t *data);
 int wifi_wpa_ft_reassociate_done(int vif_idx, void *ind_param);
 

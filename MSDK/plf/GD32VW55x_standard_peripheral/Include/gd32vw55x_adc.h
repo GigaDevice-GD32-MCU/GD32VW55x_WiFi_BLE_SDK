@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -311,7 +311,7 @@ OF SUCH DAMAGE.
 /* function declarations */
 /* ADC deinitialization and initialization functions */
 /* reset ADC */
-void adc_deinit(void);
+void adc_reset(void);
 /* configure the ADC clock */
 void adc_clock_config(uint32_t prescaler);
 /* enable ADC interface */

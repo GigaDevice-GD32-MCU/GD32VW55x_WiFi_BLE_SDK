@@ -2,7 +2,7 @@
  * coap_notls.c -- Stub Datagram Transport Layer Support for libcoap
  *
  * Copyright (C) 2016      Olaf Bergmann <bergmann@tzi.org>
- * Copyright (C) 2021-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2021-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -160,6 +160,10 @@ coap_dtls_get_tls(const coap_session_t *c_session COAP_UNUSED,
 void
 coap_dtls_shutdown(void) {
   coap_dtls_set_log_level(COAP_LOG_EMERG);
+}
+
+void
+coap_dtls_thread_shutdown(void) {
 }
 
 void

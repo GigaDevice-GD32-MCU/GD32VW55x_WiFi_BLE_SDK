@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -50,7 +50,7 @@ OF SUCH DAMAGE.
 #include "trng.h"
 #include <string.h>
 
-static const char ws_ca_pem[]=
+static const char ws_ca_pem[] =
 "-----BEGIN CERTIFICATE-----\r\n" \
 "MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw\r\n" \
 "TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh\r\n" \
@@ -83,7 +83,7 @@ static const char ws_ca_pem[]=
 "emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=\r\n" \
 "-----END CERTIFICATE-----\r\n";
 
-struct wss_tls{
+struct wss_tls {
     mbedtls_ssl_context ctx;
     mbedtls_ssl_config conf;
     mbedtls_net_context net_ctx;
@@ -99,21 +99,25 @@ static int my_random(void *p_rng, unsigned char *output, size_t output_len)
     return 0;
 }
 
-static void my_debug( void *ctx, int level,
-                      const char *file, int line,
-                      const char *str )
+static void my_debug(void *ctx, int level,
+    const char *file, int line,
+    const char *str)
 {
-    ((void) level);
+#ifndef WSS_SSL_VERBOSE
+    if (level > 1)
+        return;
+#endif
+    (void) ctx;
     printf("%s:%04d: %s", file, line, str );
 }
 
-void *wss_tls_connect(int *sock , char *host, int port)
+void *wss_tls_connect(int *sock, char *host, int port)
 {
 
     int ret;
-    struct wss_tls *tls =NULL;
+    struct wss_tls *tls = NULL;
     char sport[5];
-    tls = (struct wss_tls *) sys_malloc(sizeof(struct wss_tls));
+    tls = (struct wss_tls *)sys_malloc(sizeof(struct wss_tls));
 
     if (tls) {
         mbedtls_ssl_context *ssl = &tls->ctx;
@@ -128,7 +132,7 @@ void *wss_tls_connect(int *sock , char *host, int port)
         sys_memset(sport, 0, 5);
         sprintf(sport, "%d", port);
 
-        if((ret = mbedtls_net_connect(net_ctx, host, sport, MBEDTLS_NET_PROTO_TCP)) != 0){
+        if ((ret = mbedtls_net_connect(net_ctx, host, sport, MBEDTLS_NET_PROTO_TCP)) != 0) {
             printf("mbedtls_net_connect error %d\r\n", ret);
             goto exit;
         }
@@ -146,7 +150,6 @@ void *wss_tls_connect(int *sock , char *host, int port)
         }
 #endif
 
-
          if ((ret = mbedtls_ssl_config_defaults(conf,
                 MBEDTLS_SSL_IS_CLIENT,
                 MBEDTLS_SSL_TRANSPORT_STREAM,
@@ -162,14 +165,14 @@ void *wss_tls_connect(int *sock , char *host, int port)
         mbedtls_ssl_conf_authmode(conf, MBEDTLS_SSL_VERIFY_NONE);
 #endif
         mbedtls_ssl_conf_rng(conf, my_random, NULL);
-        mbedtls_ssl_conf_dbg(conf, my_debug, NULL );
+        mbedtls_ssl_conf_dbg(conf, my_debug, NULL);
 
-        if((ret = mbedtls_ssl_setup(ssl, conf)) != 0) {
+        if ((ret = mbedtls_ssl_setup(ssl, conf)) != 0) {
             printf("mbedtls_ssl_setup error %d\r\n", ret);
             goto exit;
         }
 
-        if((ret = mbedtls_ssl_set_hostname(ssl, host)) != 0) {
+        if ((ret = mbedtls_ssl_set_hostname(ssl, host)) != 0) {
             printf("mbedtls_ssl_set_hostname error %d\r\n", ret);
             goto exit;
         }
@@ -179,7 +182,7 @@ void *wss_tls_connect(int *sock , char *host, int port)
         goto exit;
     }
 exit:
-    if(ret && tls){
+    if (ret && tls) {
         mbedtls_net_free(&tls->net_ctx);
         mbedtls_ssl_free(&tls->ctx);
         mbedtls_ssl_config_free(&tls->conf);
@@ -189,16 +192,16 @@ exit:
         sys_mfree(tls);
         tls = NULL;
     }
-    return (void *) tls;
+    return (void *)tls;
 }
 
 int wss_tls_handshake(void *t)
 {
-    struct wss_tls *tls = (struct wss_tls *) t;
+    struct wss_tls *tls = (struct wss_tls *)t;
 
     int ret = 0;
 
-    if((ret = mbedtls_ssl_handshake(&tls->ctx)) != 0) {
+    if ((ret = mbedtls_ssl_handshake(&tls->ctx)) != 0) {
         printf("mbedtls_ssl_handshake error %d\r\n", ret);
         ret = -1;
     } else {
@@ -220,15 +223,15 @@ int wss_tls_handshake(void *t)
 
 void wss_tls_close(void *t, int *s)
 {
-    struct wss_tls *tls = (struct wss_tls *) t;
+    struct wss_tls *tls = (struct wss_tls *)t;
     if (tls == NULL) {
         return;
     }
 
-    if(tls)
+    if (tls)
         mbedtls_ssl_close_notify(&tls->ctx);
 
-    if(*s != -1){
+    if (*s != -1) {
         mbedtls_net_free(&tls->net_ctx);
         *s = -1;
     }
@@ -236,7 +239,7 @@ void wss_tls_close(void *t, int *s)
 #if TLS_VERIFY_SERVER_REQUIRED
     mbedtls_x509_crt_free(&tls->ca_cert);
 #endif
-    if(tls)
+    if (tls)
         mbedtls_ssl_config_free(&tls->conf);
 #if defined(MBEDTLS_PSA_CRYPTO_C) && (MBEDTLS_VERSION_NUMBER != 0x02110000)
     mbedtls_psa_crypto_free();
@@ -248,10 +251,10 @@ void wss_tls_close(void *t, int *s)
 int wss_tls_write(void *t, uint8_t *buf, int len)
 {
     int ret;
-    struct wss_tls *tls = (struct wss_tls *) t;
+    struct wss_tls *tls = (struct wss_tls *)t;
 
-    ret = mbedtls_ssl_write(&tls->ctx, (unsigned char const*)buf, len);
-    if(ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE)
+    ret = mbedtls_ssl_write(&tls->ctx, (unsigned char const *)buf, len);
+    if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE)
         ret = 0;
     return ret;
 }
@@ -259,12 +262,11 @@ int wss_tls_write(void *t, uint8_t *buf, int len)
 int wss_tls_read(void *t, uint8_t *buf, int buf_len)
 {
     int ret;
-    struct wss_tls *tls = (struct wss_tls *) t;
+    struct wss_tls *tls = (struct wss_tls *)t;
 
-    ret = mbedtls_ssl_read(&tls->ctx, (unsigned char*)buf, buf_len);
-    if(ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE
-            || ret == MBEDTLS_ERR_NET_RECV_FAILED)
-        ret =0;
+    ret = mbedtls_ssl_read(&tls->ctx, (unsigned char *)buf, buf_len);
+    if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE)
+        ret = 0;
 
     return ret;
 }

@@ -1,6 +1,6 @@
 /* coap_uri.c -- helper functions for URI treatment
  *
- * Copyright (C) 2010--2012,2015-2016,2022-2024 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (C) 2010--2012,2015-2016,2022-2025 Olaf Bergmann <bergmann@tzi.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -23,6 +23,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#endif
 
 /**
  * A length-safe version of strchr(). This function returns a pointer
@@ -59,6 +64,15 @@ coap_uri_info_t coap_uri_scheme[COAP_URI_SCHEME_LAST] = {
   { "coaps+ws",    443,               0, COAP_URI_SCHEME_COAPS_WS }
 };
 
+/*
+ * Returns  0 All OK
+ *         -1 Insufficient / Invalid parameters
+ *         -2 No '://'
+ *         -3 Ipv6 definition error or no host defined after scheme://
+ *         -4 Invalid port value
+ *         -5 Port defined for Unix domain
+ *         -6 Hostname > 255 chars
+ */
 static int
 coap_split_uri_sub(const uint8_t *str_var,
                    size_t len,
@@ -165,8 +179,10 @@ coap_split_uri_sub(const uint8_t *str_var,
   /* p points to beginning of Uri-Host */
   q = p;
   if (len && *p == '[') {
-    /* IPv6 address reference */
+    /* IPv6 address reference or Unix domain */
     ++p;
+    ++q;
+    --len;
 
     while (len && *q != ']') {
       ++q;
@@ -199,6 +215,12 @@ coap_split_uri_sub(const uint8_t *str_var,
       goto error;
     }
 
+    if ((int)(q - p) > 255) {
+      coap_log_warn("Host name length too long (%d > 255)\n", (int)(q - p));
+      res = -6;
+      goto error;
+    }
+
     COAP_SET_STR(&uri->host, q - p, p);
   }
 
@@ -224,6 +246,7 @@ coap_split_uri_sub(const uint8_t *str_var,
 
       /* check if port number is in allowed range */
       if (uri_port > UINT16_MAX) {
+        coap_log_warn("Port number too big (%ld > 65535)\n", uri_port);
         res = -4;
         goto error;
       }
@@ -324,9 +347,9 @@ coap_uri_into_optlist(const coap_uri_t *uri, const coap_address_t *dst,
 
       if (coap_print_ip_addr(dst, addr, sizeof(addr)) &&
           (strlen(addr) != uri_host_len ||
-           memcmp(addr, uri->host.s, uri_host_len) != 0)) {
+           strncasecmp(addr, (const char *)uri->host.s, uri_host_len) != 0)) {
         /* add Uri-Host */
-        optlist = coap_new_optlist(COAP_OPTION_URI_HOST, uri->host.length,
+        optlist = coap_new_optlist(COAP_OPTION_URI_HOST, uri_host_len,
                                    uri->host.s);
         if (!coap_host_is_unix_domain(&uri->host)) {
           coap_replace_percents(optlist);
@@ -443,7 +466,7 @@ check_segment(const uint8_t *s, size_t length, size_t *segment_size) {
 
   while (length) {
     if (*s == '%') {
-      if (length < 2 || !(isxdigit(s[1]) && isxdigit(s[2])))
+      if (length < 3 || !(isxdigit(s[1]) && isxdigit(s[2])))
         return -1;
 
       s += 2;
@@ -999,7 +1022,7 @@ coap_get_uri_path(const coap_pdu_t *request) {
       return NULL;
     }
     uri_path = coap_new_string(uri.path.length);
-    if (uri_path) {
+    if (uri_path && uri.path.length) {
       memcpy(uri_path->s, uri.path.s, uri.path.length);
     }
     return uri_path;

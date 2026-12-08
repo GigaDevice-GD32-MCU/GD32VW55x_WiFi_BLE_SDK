@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2025, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -45,7 +45,7 @@ OF SUCH DAMAGE.
 #define SSID            "GL_6019"
 #define PASSWORD        "12345678" // NULL // ""
 
-#define WS_URI              "wss://echo.websocket.events"
+#define WS_URI              "wss://echo.websocket.org"
 #define WS_HEADER           "Cache-Control: max-age=3600\r\n"
 #define PING_INTERVAL       10
 #define PINGPONG_TIMEOUT    120

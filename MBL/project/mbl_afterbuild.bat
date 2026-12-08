@@ -3,7 +3,7 @@
 ::
 ::     \version 2023-07-20, V1.0.0, firmware for GD32VW55x
 ::
-::     Copyright (c) 2023, GigaDevice Semiconductor Inc.
+::     Copyright (c) 2026, GigaDevice Semiconductor Inc.
 ::
 ::     Redistribution and use in source and binary forms, with or without modification,
 :: are permitted provided that the following conditions are met:
@@ -165,8 +165,8 @@ if "%AESK%" == ""  (
 
 :download
 set "OPENOCD=%OPENOCD_PATH%\openocd.exe"
-::set LINKCFG="%CD%\\..\\openocd_gdlink.cfg"
-for %%I in ("%CD%\..\openocd_jlink.cfg") do set "LINKCFG=%%~fI"
+for %%I in ("%ROOT%\MBL\project\eclipse\openocd_gdlink.cfg") do set "LINKCFG=%%~fI"
+::for %%I in ("%ROOT%\MBL\project\eclipse\openocd_jlink.cfg") do set "LINKCFG=%%~fI"
 echo "Download image use the follow command: "
 echo "%OPENOCD%" -f "%LINKCFG%" -c "program \"%DOWNLOAD_BIN%\" 0x08000000 verify exit;"
 ::%OPENOCD% -f %LINKCFG% -c "program %DOWNLOAD_BIN% 0x08000000 verify exit;"

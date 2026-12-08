@@ -2,7 +2,7 @@
  * coap_mem.h -- CoAP memory handling
  *
  * Copyright (C) 2010-2011,2014-2015 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *

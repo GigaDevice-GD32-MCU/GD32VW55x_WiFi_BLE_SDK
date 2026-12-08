@@ -3,7 +3,7 @@
  * Copyright (c) 2009, Atheros Communications
  * Copyright (c) 2011-2014, Qualcomm Atheros, Inc.
  * Copyright (c) 2011-2014, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -39,6 +39,7 @@
 struct gas_query_pending {
 	struct dl_list list;
 	struct gas_query *gas;
+	struct wpa_radio_work *work;
 	u8 addr[ETH_ALEN];
 	u8 dialog_token;
 	u8 next_frag_id;
@@ -47,6 +48,7 @@ struct gas_query_pending {
 	unsigned int retry:1;
 	unsigned int wildcard_bssid:1;
 	unsigned int maintain_addr:1;
+	unsigned int sent:1;
 	int freq;
 	u16 status_code;
 	struct wpabuf *req;
@@ -68,7 +70,6 @@ struct gas_query {
 	struct wpa_supplicant *wpa_s;
 	struct dl_list pending; /* struct gas_query_pending */
 	struct gas_query_pending *current;
-	struct wpa_radio_work *work;
 	struct os_reltime last_mac_addr_rand;
 	int last_rand_sa_type;
 	u8 rand_addr[ETH_ALEN];
@@ -143,10 +144,15 @@ static void gas_query_free(struct gas_query_pending *query, int del_list)
 	if (del_list)
 		dl_list_del(&query->list);
 
-	if (gas->work && gas->work->ctx == query) {
-		radio_work_done(gas->work);
-		gas->work = NULL;
-	}
+	if (gas->current == query)
+		gas->current = NULL;
+
+	if (query->work)
+		radio_work_done(query->work);
+
+	eloop_cancel_timeout(gas_query_tx_comeback_timeout, gas, query);
+	eloop_cancel_timeout(gas_query_timeout, gas, query);
+	eloop_cancel_timeout(gas_query_rx_comeback_timeout, gas, query);
 
 	wpabuf_free(query->req);
 	wpabuf_free(query->adv_proto);
@@ -163,13 +169,8 @@ static void gas_query_done(struct gas_query *gas,
 		" dialog_token=%u freq=%d status_code=%u result=%s",
 		MAC2STR(query->addr), query->dialog_token, query->freq,
 		query->status_code, gas_result_txt(result));
-	if (gas->current == query)
-		gas->current = NULL;
 	if (query->offchannel_tx_started)
 		offchannel_send_action_done(gas->wpa_s);
-	eloop_cancel_timeout(gas_query_tx_comeback_timeout, gas, query);
-	eloop_cancel_timeout(gas_query_timeout, gas, query);
-	eloop_cancel_timeout(gas_query_rx_comeback_timeout, gas, query);
 	dl_list_del(&query->list);
 	query->cb(query->ctx, query->addr, query->dialog_token, result,
 		  query->adv_proto, query->resp, query->status_code);
@@ -199,19 +200,30 @@ void gas_query_deinit(struct gas_query *gas)
 static struct gas_query_pending *
 gas_query_get_pending(struct gas_query *gas, const u8 *addr, u8 dialog_token)
 {
-	struct gas_query_pending *q;
+	struct gas_query_pending *q, *alt = NULL;
 	struct wpa_supplicant *wpa_s = gas->wpa_s;
 
+	/* Prefer a pending entry that matches with the current radio_work to
+	 * avoid issues when freeing the pending entry in gas_query_free(). That
+	 * case should not really happen, but due to the special case for
+	 * AP MLD MAC address here, a same dialog token value might end up
+	 * being pending and matching the same query. */
 	dl_list_for_each(q, &gas->pending, struct gas_query_pending, list) {
-		if (ether_addr_equal(q->addr, addr) &&
-		    q->dialog_token == dialog_token)
-			return q;
-		if (wpa_s->valid_links &&
-		    ether_addr_equal(wpa_s->ap_mld_addr, addr) &&
-		    wpas_ap_link_address(wpa_s, q->addr))
-			return q;
+		if (!q->sent)
+			continue;
+		if ((ether_addr_equal(q->addr, addr) &&
+		     q->dialog_token == dialog_token) ||
+		    (wpa_s->valid_links &&
+		     ether_addr_equal(wpa_s->ap_mld_addr, addr) &&
+		     wpas_ap_link_address(wpa_s, q->addr))) {
+			if (q == gas->current)
+				return q;
+			if (!alt)
+				alt = q;
+		}
 	}
-	return NULL;
+
+	return alt;
 }
 
 
@@ -327,8 +339,10 @@ static int gas_query_tx(struct gas_query *gas, struct gas_query_pending *query,
 				     wpabuf_len(req), wait_time,
 				     gas_query_tx_status, 0);
 
-	if (res == 0)
+	if (res == 0) {
+		query->sent = 1;
 		query->offchannel_tx_started = 1;
+	}
 	return res;
 }
 
@@ -559,6 +573,14 @@ int gas_query_rx(struct gas_query *gas, const u8 *da, const u8 *sa,
 		return 0;
 	}
 
+	if (pmf && is_multicast_ether_addr(da)) {
+		wpa_printf(MSG_DEBUG,
+			   "GAS: Ignore group-addressed GAS frame (A1=" MACSTR
+			   " A2=" MACSTR ") when PMF is enabled",
+			   MAC2STR(da), MAC2STR(sa));
+		return 0;
+	}
+
 	query = gas_query_get_pending(gas, sa, dialog_token);
 	if (query == NULL) {
 		wpa_printf(MSG_DEBUG, "GAS: No pending query found for " MACSTR
@@ -685,7 +707,7 @@ static int gas_query_dialog_token_available(struct gas_query *gas,
 {
 	struct gas_query_pending *q;
 	dl_list_for_each(q, &gas->pending, struct gas_query_pending, list) {
-		if (ether_addr_equal(dst, q->addr) &&
+		if ((!dst || ether_addr_equal(dst, q->addr)) &&
 		    dialog_token == q->dialog_token)
 			return 0;
 	}
@@ -702,7 +724,6 @@ static void gas_query_start_cb(struct wpa_radio_work *work, int deinit)
 
 	if (deinit) {
 		if (work->started) {
-			gas->work = NULL;
 			gas_query_done(gas, query, GAS_QUERY_DELETED_AT_DEINIT);
 			return;
 		}
@@ -716,13 +737,11 @@ static void gas_query_start_cb(struct wpa_radio_work *work, int deinit)
 			wpa_msg(wpa_s, MSG_INFO,
 				"Failed to assign random MAC address for GAS");
 			gas_query_free(query, 1);
-			radio_work_done(work);
 			return;
 		}
 		os_memcpy(query->sa, wpa_s->own_addr, ETH_ALEN);
 	}
 
-	gas->work = work;
 	gas_query_tx_initial_req(gas, query);
 }
 
@@ -756,6 +775,18 @@ static int gas_query_new_dialog_token(struct gas_query *gas, const u8 *dst)
 	 * token by checking random values. Use a limit on the number of
 	 * iterations to handle the unexpected case of large number of pending
 	 * queries cleanly. */
+	for (i = 0; i < 256; i++) {
+		/* Get a random number and check if it is not used in any
+		 * pending entry for any peer. */
+		if (os_get_random(&dialog_token, sizeof(dialog_token)) < 0)
+			break;
+		if (gas_query_dialog_token_available(gas, NULL, dialog_token))
+			return dialog_token;
+	}
+
+	/* In the highly unlikely case there were so many pending queries that
+	 * no available unused dialog token was available. Try to find one that
+	 * is unique for this specific peer. */
 	for (i = 0; i < 256; i++) {
 		/* Get a random number and check if the slot is available */
 		if (os_get_random(&dialog_token, sizeof(dialog_token)) < 0)
@@ -889,8 +920,9 @@ int gas_query_req(struct gas_query *gas, const u8 *dst, int freq,
 		" dialog_token=%u freq=%d",
 		MAC2STR(query->addr), query->dialog_token, query->freq);
 
-	if (radio_add_work(gas->wpa_s, freq, "gas-query", 0, gas_query_start_cb,
-			   query) < 0) {
+	query->work = radio_add_work(gas->wpa_s, freq, "gas-query", 0,
+				     gas_query_start_cb, query);
+	if (!query->work) {
 		query->req = NULL; /* caller will free this in error case */
 		gas_query_free(query, 1);
 		return -1;
@@ -906,15 +938,6 @@ int gas_query_stop(struct gas_query *gas, u8 dialog_token)
 
 	dl_list_for_each(query, &gas->pending, struct gas_query_pending, list) {
 		if (query->dialog_token == dialog_token) {
-			if (!gas->work) {
-				/* The pending radio work has not yet been
-				 * started, but the pending entry has a
-				 * reference to the soon to be freed query.
-				 * Need to remove that radio work now to avoid
-				 * leaving behind a reference to freed memory.
-				 */
-				radio_remove_pending_work(gas->wpa_s, query);
-			}
 			gas_query_done(gas, query, GAS_QUERY_STOPPED);
 			return 0;
 		}

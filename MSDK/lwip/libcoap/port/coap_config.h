@@ -2,7 +2,7 @@
  * coap_config.h.lwip -- LwIP configuration for libcoap
  *
  * Copyright (C) 2021-2024 Olaf Bergmann <bergmann@tzi.org> and others
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -62,5 +62,8 @@
 #define COAP_THREAD_SAFE 1
 #define COAP_THREAD_RECURSIVE_CHECK 0
 #define LWIP_TCPIP_CORE_LOCKING 1
+
+/* lwIP netdb does not provide gai_strerror() */
+#define gai_strerror(err) "lwIP getaddrinfo failed"
 
 #endif /* COAP_CONFIG_H_ */

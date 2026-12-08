@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -35,9 +35,13 @@ OF SUCH DAMAGE.
 #define __TINYWS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include "ws_ssl.h"
 
-#define DEBUG_WS    2
+#define WS_MAX_PATH_LEN 128
+#define WS_MAX_HOST_LEN 128
+
+#define DEBUG_WS    1
 
 #define WS_LOG(level, fmt, ...) printf("[WS %s] %s: " fmt "\r\n", level, __FUNCTION__, ##__VA_ARGS__)
 
@@ -67,7 +71,6 @@ OF SUCH DAMAGE.
 #define WS_SIZE_2B                      126
 #define WS_SIZE_4B                      127
 #define WEBSOCKET_HDR_SIZE              16
-
 
 #define WS_FIN                      0x80
 #define WS_OPCODE_CONT              0x00
@@ -120,8 +123,8 @@ struct ws_session_info_t {
 };
 
 struct ws_session_conf{
-    char                        host[128];
-    char                        path[128];
+    char                        host[WS_MAX_HOST_LEN];
+    char                        path[WS_MAX_PATH_LEN];
     char                        subprotocol[65];
     char                        origin[200];
     char                        *scheme;
@@ -147,29 +150,30 @@ struct ws_session
     int (*net_write)(struct ws_session *ws, uint8_t *data, size_t data_len);
     int (*net_read)(struct ws_session *ws, uint8_t *data, size_t data_len);
     void (*ind)(struct ws_session *ws, ws_session_event_t event, uint8_t *data, size_t len);
-    struct ws_session_conf      conf;
-    ws_session_state_t          state;
-    uint64_t                    keepalive_tick_ms;
-    uint64_t                    reconnect_tick_ms;
-    uint64_t                    ping_tick_ms;
-    uint64_t                    pingpong_tick_ms;
-    uint32_t                    wait_timeout_ms;
-    uint8_t                     *rx_buf;
-    uint8_t                     *tx_buf;
-    int                         rx_buf_size;
-    int                         tx_buf_size;
-    struct ws_rx_frame          rx_frame;
-    bool                        close_sended;
-    bool                        auto_reconnect;
-    bool                        run;
-    bool                        wait_for_pong_resp;
-    void                        *tls;
-    void                        *priv;
+    struct ws_session_conf conf;
+    ws_session_state_t     state;
+    uint64_t               keepalive_tick_ms;
+    uint64_t               reconnect_tick_ms;
+    uint64_t               ping_tick_ms;
+    uint64_t               pingpong_tick_ms;
+    uint32_t               wait_timeout_ms;
+    uint8_t                *rx_buf;
+    uint8_t                *tx_buf;
+    int                    rx_buf_size;
+    int                    tx_buf_size;
+    struct ws_rx_frame     rx_frame;
+    bool                   close_sended;
+    bool                   auto_reconnect;
+    bool                   run;
+    bool                   wait_for_pong_resp;
+    uint8_t                mask_flag;   /* WS_MASK for client, 0 for server */
+    void                   *tls;
+    void                   *priv;
 };
 
 typedef void (*ws_event_indicate_fun_t)(struct ws_session *ws, ws_session_event_t event, uint8_t *data, size_t len);
 
-struct ws_session *ws_session_init(char *url, int port, char *path, char* origin, int tx_buf_len, int rx_buf_len, ws_event_indicate_fun_t ind);
+struct ws_session *ws_session_init(char *url, int port, char *path, char *origin, int tx_buf_len, int rx_buf_len, ws_event_indicate_fun_t ind);
 int at_ws_session_init(
     struct ws_session **ws,
     const char *uri,
@@ -182,9 +186,17 @@ int at_ws_session_init(
     ws_event_indicate_fun_t ind
 );
 
+/* Portable case-insensitive string search (POSIX strcasestr substitute) */
+char *my_strcasestr(const char *haystack, const char *needle);
+
 int ws_session_connect(struct ws_session *ws);
 int ws_net_error_abort(struct ws_session *ws);
-int ws_session_start(struct ws_session* ws);
+/* Plain TCP I/O primitives (used by both client and server) */
+int ws_net_connect(struct ws_session *ws);
+int ws_net_close(struct ws_session *ws);
+int ws_net_write(struct ws_session *ws, uint8_t *data, size_t data_len);
+int ws_net_read(struct ws_session *ws, uint8_t *data, size_t data_len);
+int ws_session_start(struct ws_session *ws);
 int ws_write(struct ws_session *ws, int opcode, int mask_flag, const uint8_t *buffer, int len);
 int ws_session_write_txt(struct ws_session *ws, uint8_t *buf, int len);
 int ws_session_write_bin(struct ws_session *ws, uint8_t *buf, int len);
@@ -193,7 +205,7 @@ int ws_read(struct ws_session *ws, uint8_t *buf, int len);
 int ws_poll_read(int fd, int timeout_ms);
 int ws_session_free(struct ws_session *ws);
 int ws_session_close(struct ws_session *ws);
-int ws_session_set_header(struct ws_session *ws, const char * header);
+int ws_session_set_header(struct ws_session *ws, const char *header);
 int ws_session_set_autoreconnect(struct ws_session *ws, bool auto_reconnect);
 int ws_session_set_auth(struct ws_session *ws, const char *auth);
 #endif

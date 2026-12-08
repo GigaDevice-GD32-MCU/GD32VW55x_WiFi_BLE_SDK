@@ -109,7 +109,8 @@ extern void vPortSuppressTicksAndSleep(TickType_t xExpectedIdleTime);
 
 /*-----------------------------------------------------------*/
 
-#ifdef configASSERT
+/* FreeRTOS.h defines an empty configASSERT before including this file, so test configASSERT_DEFINED */
+#if ( configASSERT_DEFINED == 1 )
 extern void vPortValidateInterruptPriority(void);
 #define portASSERT_IF_INTERRUPT_PRIORITY_INVALID()          vPortValidateInterruptPriority()
 #endif

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 
-set(TARGET_EXE MSDK  CACHE STRING    "main target")
+set(TARGET_EXE msdk  CACHE STRING    "main target")
 
 set(TARGET_PROJECT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/projects/)
 
@@ -59,8 +59,11 @@ if (CONFIG_MBEDTLS_VERSION STREQUAL "2.17.0")
     )
 endif ()
 
+add_custom_target(static_libs)
+
 add_subdirectory(blesw)
 add_subdirectory(ble)
+add_subdirectory(FatFS)
 add_subdirectory(lwip)
 add_subdirectory(macsw)
 add_subdirectory(mbedtls)
@@ -68,6 +71,8 @@ add_subdirectory(plf)
 add_subdirectory(rtos)
 add_subdirectory(util)
 add_subdirectory(wifi_manager)
+add_subdirectory(gdfunc)
+add_subdirectory(wpa_supplicant)
 
 if (APP)
     add_subdirectory(${APP})
@@ -110,6 +115,8 @@ target_link_libraries(${TARGET_EXE}
         nmsis_dsp_rv32imafcbp
         m
         iperf3
+        sntp
+        tinyws
         ${MSDK_MODULE_PATHS}
         -Wl,--whole-archive riscv -Wl,--no-whole-archive
     -Wl,--end-group
@@ -125,6 +132,7 @@ target_sources(${TARGET_EXE}
     _build_date.h
 )
 
+# pre-build and post-build scripts using batch file for windows and shell script for linux
 if(${CMAKE_HOST_WIN32})
     add_custom_command(OUTPUT _build_date.h
         COMMAND ${TARGET_PROJECT_DIR}/image_prebuild.bat ${CROSS_COMPILE}- ${CMAKE_CURRENT_SOURCE_DIR}
@@ -151,6 +159,19 @@ elseif(${CMAKE_HOST_UNIX})
 else()
     message( FATAL_ERROR "only support Windows platform or Linux platform")
 endif()
+
+# pre-build and post-build scripts using python for both windows and linux
+# find_package(Python3 COMPONENTS Interpreter REQUIRED)
+# add_custom_command(OUTPUT _build_date.h
+#     COMMAND ${Python3_EXECUTABLE} ${TARGET_PROJECT_DIR}/image_prebuild.py ${CROSS_COMPILE}- ${CMAKE_CURRENT_SOURCE_DIR}
+# )
+# add_custom_command(TARGET ${TARGET_EXE} POST_BUILD
+#     COMMAND  ${CMAKE_OBJDUMP} --source --all-headers --demangle --line-numbers --wide ${TARGET_EXE}.elf > ${TARGET_EXE}.lst
+#     COMMAND  ${CMAKE_OBJCOPY} -O ihex  ${TARGET_EXE}.elf  ${TARGET_EXE}.hex
+#     COMMAND  ${Python3_EXECUTABLE} ${TARGET_PROJECT_DIR}/image_afterbuild.py ${CROSS_COMPILE}- ECDSA256 CERT ${OPENOCD_DIR} ${PROJECT_SOURCE_DIR}
+#     WORKING_DIRECTORY "${TARGET_PROJECT_DIR}/cmake/output/bin"
+#     COMMENT "Building ${TARGET_EXE}"
+# )
 
 message(STATUS "CMAKE_OBJDUMP path: ${CMAKE_OBJDUMP}")
 message(STATUS "CMAKE_OBJCOPY path: ${CMAKE_OBJCOPY}")

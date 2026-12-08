@@ -17,18 +17,36 @@
  */
 #define RRM_RANGE_REQ_MAX_RESPONDERS 16
 
+#ifndef CONFIG_NO_RRM /* GD modify */
 void hostapd_handle_radio_measurement(struct hostapd_data *hapd,
 				      const u8 *buf, size_t len);
+#else /* CONFIG_NO_RRM */
+static inline void hostapd_handle_radio_measurement(struct hostapd_data *hapd,
+						    const u8 *buf, size_t len)
+{
+}
+#endif /* CONFIG_NO_RRM */
 int hostapd_send_lci_req(struct hostapd_data *hapd, const u8 *addr);
 int hostapd_send_range_req(struct hostapd_data *hapd, const u8 *addr,
 			   u16 random_interval, u8 min_ap,
 			   const u8 *responders, unsigned int n_responders);
+#ifndef CONFIG_NO_RRM /* GD modify */
 void hostapd_clean_rrm(struct hostapd_data *hapd);
-int hostapd_send_beacon_req(struct hostapd_data *hapd, const u8 *addr,
-			    u8 req_mode, const struct wpabuf *req);
 void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
 				      const struct ieee80211_mgmt *mgmt,
 				      size_t len, int ok);
+#else /* CONFIG_NO_RRM */
+static inline void hostapd_clean_rrm(struct hostapd_data *hapd)
+{
+}
+static inline void hostapd_rrm_beacon_req_tx_status(struct hostapd_data *hapd,
+						    const struct ieee80211_mgmt *mgmt,
+						    size_t len, int ok)
+{
+}
+#endif /* CONFIG_NO_RRM */
+int hostapd_send_beacon_req(struct hostapd_data *hapd, const u8 *addr,
+			    u8 req_mode, const struct wpabuf *req);
 int hostapd_send_link_measurement_req(struct hostapd_data *hapd,
 				      const u8 *addr);
 

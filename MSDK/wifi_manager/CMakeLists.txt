@@ -35,3 +35,6 @@ target_link_libraries(wifi_mgmt
 )
 
 msdk_agg_module(wifi_mgmt)
+
+add_subdirectory(wpas)
+add_subdirectory(wifi_mesh_smart)

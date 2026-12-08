@@ -1,7 +1,7 @@
 /*
  * wpa_supplicant/hostapd - Build time configuration defines
  * Copyright (c) 2005-2006, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -71,15 +71,9 @@
 #define CONFIG_HOSTAP_SET_FREQ
 #endif
 
-#define CONFIG_NO_ROAMING
-#ifdef CONFIG_NO_ROAMING
-#define CONFIG_NO_EST_IN_SCAN
-#endif
-
 #define CONFIG_SME_EXT_AUTH_ONLY
 // #define CONFIG_FFC_GROUP_SUPPORT
 #define CONFIG_NO_WMM_AC
-#define CONFIG_NO_RRM
 #define CONFIG_NO_PNO_OR_SCHE_SCAN
 #define CONFIG_NO_RAND_ADDR
 #define CONFIG_NO_CONFIG_WRITE
@@ -100,8 +94,6 @@
 #define CONFIG_WEP
 #define CONFIG_WNM
 // #define CONFIG_MBO
-#undef CONFIG_NO_EST_IN_SCAN
-#undef CONFIG_NO_RRM
 #endif
 
 #ifdef CFG_WPS
@@ -132,5 +124,57 @@
 #ifdef CFG_80211R
 #define CONFIG_IEEE80211R
 #endif
+
+#ifdef CFG_NAN_USD
+#define CONFIG_NAN_USD
+#define CONFIG_OFFCHANNEL
+#endif
+
+/*
+ * Roaming/RRM policy block (kept at file end intentionally):
+ * - Default: disable roaming optimizations and RRM.
+ * - Enable roaming stack when 11k/v or 11r is enabled.
+ * - Keep CONFIG_RRM and CONFIG_NO_RRM synchronized for compatibility.
+ */
+#define CONFIG_NO_ROAMING
+#define CONFIG_NO_EST_IN_SCAN
+#define CONFIG_NO_RRM
+
+#if defined(CFG_80211KV) || defined(CFG_80211R)
+#undef CONFIG_NO_ROAMING
+#ifndef CONFIG_WNM
+#define CONFIG_WNM
+#endif
+#endif
+
+#ifdef CFG_80211KV
+#ifndef CONFIG_MBO
+#define CONFIG_MBO
+#endif
+#ifndef CONFIG_BGSCAN_SIMPLE
+#define CONFIG_BGSCAN_SIMPLE
+#endif
+#endif
+
+/* WNM requires scan estimation and RRM helpers. */
+#ifdef CONFIG_WNM
+#undef CONFIG_NO_EST_IN_SCAN
+#undef CONFIG_NO_RRM
+#endif
+
+/* RRM compatibility bridge: allow external CONFIG_RRM input. */
+#ifdef CONFIG_RRM
+#undef CONFIG_NO_RRM
+#endif
+
+/* Keep CONFIG_RRM and CONFIG_NO_RRM synchronized for source compatibility. */
+#ifdef CONFIG_NO_RRM
+#undef CONFIG_RRM
+#else
+#ifndef CONFIG_RRM
+#define CONFIG_RRM
+#endif
+#endif
+
 
 #endif /* BUILD_CONFIG_H */

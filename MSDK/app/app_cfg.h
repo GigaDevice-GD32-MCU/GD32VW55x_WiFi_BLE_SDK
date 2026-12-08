@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -38,6 +38,8 @@ OF SUCH DAMAGE.
 #include "platform_def.h"
 
 #define CONFIG_DEBUG_PRINT_ENABLE
+
+// #define CONFIG_WDT_SUPPORT
 
 // #define PLATFORM_ASSERT_ENABLE
 
@@ -117,6 +119,7 @@ OF SUCH DAMAGE.
 // #define CONFIG_IPV6_SUPPORT
 
 // #define CONFIG_TINY_WEBSOCKETS
+// #define CONFIG_TINY_WEDSOCKET_SERVER
 
 #ifdef CFG_MATTER
     #undef CONFIG_BASECMD

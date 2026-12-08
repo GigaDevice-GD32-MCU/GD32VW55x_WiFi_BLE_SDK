@@ -1,7 +1,7 @@
 /*
  * Base64 encoding/decoding (RFC1341)
  * Copyright (c) 2005-2019, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -173,14 +173,16 @@ char * base64_encode(const void *src, size_t len, size_t *out_len)
 {
 /* GD modify */
 #ifdef CONFIG_GDWIFI
-	char *dest = NULL;
+    char *dest = NULL;
+    size_t dest_len;
 
-	dest = (char *)os_zalloc(len);
-	if (crypto_base64_encode((unsigned char *)dest, len, out_len, src, len)) {
-		os_free(dest);
-		return NULL;
-	}
-	return dest;
+    dest_len = ((len + 2) / 3) * 4 + 1;
+    dest = (char *)sys_zalloc(dest_len);
+    if (crypto_base64_encode((unsigned char *)dest, dest_len, out_len, src, len)) {
+        sys_mfree(dest);
+        return NULL;
+    }
+    return dest;
 #else
 /* GD modify end */
 	return base64_gen_encode(src, len, out_len, base64_table,

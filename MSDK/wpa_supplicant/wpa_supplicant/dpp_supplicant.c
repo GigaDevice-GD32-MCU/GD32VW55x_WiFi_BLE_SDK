@@ -2,8 +2,8 @@
  * wpa_supplicant - DPP
  * Copyright (c) 2017, Qualcomm Atheros, Inc.
  * Copyright (c) 2018-2020, The Linux Foundation
- * Copyright (c) 2021-2022, Qualcomm Innovation Center, Inc.
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -59,6 +59,9 @@ static int wpas_dpp_process_conf_obj(void *ctx,
 				     struct dpp_authentication *auth);
 static bool wpas_dpp_tcp_msg_sent(void *ctx, struct dpp_authentication *auth);
 #endif /* CONFIG_DPP2 */
+#ifdef CONFIG_DPP3
+static void wpas_dpp_pb_next(void *eloop_ctx, void *timeout_ctx);
+#endif /* CONFIG_DPP3 */
 
 static const u8 broadcast[ETH_ALEN] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
@@ -228,7 +231,7 @@ static void wpas_dpp_auth_resp_retry(struct wpa_supplicant *wpa_s)
 	auth->auth_resp_tries++;
 	if (auth->auth_resp_tries >= max_tries) {
 		wpa_printf(MSG_INFO, "DPP: No confirm received from initiator - stopping exchange");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		offchannel_send_action_done(wpa_s);
 		dpp_auth_deinit(wpa_s->dpp_auth);
@@ -334,17 +337,17 @@ static char * wpas_dpp_scan_channel_list(struct wpa_supplicant *wpa_s)
 	u8 last_op_class = 0;
 	int res;
 
-	if (!wpa_s->last_scan_freqs || !wpa_s->num_last_scan_freqs)
+	len = int_array_len(wpa_s->last_scan_freqs);
+	if (!len)
 		return NULL;
 
-	len = wpa_s->num_last_scan_freqs * 8;
-	str = os_zalloc(len);
+	str = os_zalloc(len * 8);
 	if (!str)
 		return NULL;
 	end = str + len;
 	pos = str;
 
-	for (i = 0; i < wpa_s->num_last_scan_freqs; i++) {
+	for (i = 0; wpa_s->last_scan_freqs[i]; i++) {
 		enum hostapd_hw_mode mode;
 		u8 op_class, channel;
 
@@ -652,7 +655,7 @@ static void wpas_dpp_reply_wait_timeout(void *eloop_ctx, void *timeout_ctx)
 		wpa_printf(MSG_INFO,
 			   "DPP: No response received from responder - stopping initiation attempt");
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_AUTH_INIT_FAILED);
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		offchannel_send_action_done(wpa_s);
 		wpas_dpp_listen_stop(wpa_s);
@@ -705,7 +708,7 @@ static void wpas_dpp_auth_conf_wait_timeout(void *eloop_ctx, void *timeout_ctx)
 	wpa_printf(MSG_DEBUG,
 		   "DPP: Terminate authentication exchange due to Auth Confirm timeout");
 	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL "No Auth Confirm received");
-	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 				       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	offchannel_send_action_done(wpa_s);
 	dpp_auth_deinit(auth);
@@ -769,7 +772,7 @@ static int wpas_dpp_auth_init_next(struct wpa_supplicant *wpa_s)
 			wpa_printf(MSG_INFO,
 				   "DPP: No response received from responder - stopping initiation attempt");
 			wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_AUTH_INIT_FAILED);
-			wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+			wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,           /* GD modify */
 						       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 			eloop_cancel_timeout(wpas_dpp_reply_wait_timeout,
 					     wpa_s, NULL);
@@ -988,7 +991,7 @@ int wpas_dpp_auth_init(struct wpa_supplicant *wpa_s, const char *cmd)
 	wpa_s->dpp_auth = auth;
 	return wpas_dpp_auth_init_next(wpa_s);
 fail:
-	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 				       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	return -1;
 }
@@ -1042,7 +1045,7 @@ static void dpp_start_listen_cb(struct wpa_radio_work *work, int deinit)
 	wpa_s->dpp_pending_listen_freq = lwork->freq;
 
 	if (wpa_drv_remain_on_channel(wpa_s, lwork->freq,
-				      wpa_s->max_remain_on_chan) < 0) {
+				      wpa_s->max_remain_on_chan, NULL) < 0) {
 		wpa_printf(MSG_DEBUG,
 			   "DPP: Failed to request the driver to remain on channel (%u MHz) for listen",
 			   lwork->freq);
@@ -1079,8 +1082,8 @@ static int wpas_dpp_listen_start(struct wpa_supplicant *wpa_s,
 		return -1;
 	lwork->freq = freq;
 
-	if (radio_add_work(wpa_s, freq, "dpp-listen", 0, dpp_start_listen_cb,
-			   lwork) < 0) {
+	if (!radio_add_work(wpa_s, freq, "dpp-listen", 0, dpp_start_listen_cb,
+			    lwork)) {
 		wpas_dpp_listen_work_free(lwork);
 		return -1;
 	}
@@ -1252,7 +1255,7 @@ static void wpas_dpp_rx_auth_req(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!r_bootstrap || r_bootstrap_len != SHA256_MAC_LEN) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Missing or invalid required Responder Bootstrapping Key Hash attribute");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -1264,7 +1267,7 @@ static void wpas_dpp_rx_auth_req(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!i_bootstrap || i_bootstrap_len != SHA256_MAC_LEN) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Missing or invalid required Initiator Bootstrapping Key Hash attribute");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -1278,7 +1281,7 @@ static void wpas_dpp_rx_auth_req(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!own_bi) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"No matching own bootstrapping key found - ignore message");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -1301,7 +1304,7 @@ static void wpas_dpp_rx_auth_req(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (wpa_s->dpp_auth) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Already in DPP authentication exchange - ignore new one");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -1321,7 +1324,7 @@ static void wpas_dpp_rx_auth_req(struct wpa_supplicant *wpa_s, const u8 *src,
 	wpas_dpp_set_testing_options(wpa_s, wpa_s->dpp_auth);
 	if (dpp_set_configurator(wpa_s->dpp_auth,
 				 wpa_s->dpp_configurator_params) < 0) {
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		dpp_auth_deinit(wpa_s->dpp_auth);
 		wpa_s->dpp_auth = NULL;
@@ -1352,6 +1355,16 @@ void wpas_dpp_tx_wait_expire(struct wpa_supplicant *wpa_s)
 {
 	struct dpp_authentication *auth = wpa_s->dpp_auth;
 	int freq;
+
+#ifdef CONFIG_DPP3
+	if (wpa_s->dpp_pb_announcement && wpa_s->dpp_pb_discovery_done) {
+		wpa_printf(MSG_DEBUG,
+			   "DPP: Failed to send push button announcement");
+		if (eloop_register_timeout(0, 0, wpas_dpp_pb_next,
+					   wpa_s, NULL) < 0)
+			wpas_dpp_push_button_stop(wpa_s);
+	}
+#endif /* CONFIG_DPP3 */
 
 	if (wpa_s->dpp_listen_on_tx_expire && auth && auth->neg_freq) {
 		wpa_printf(MSG_DEBUG,
@@ -1414,7 +1427,8 @@ static struct wpa_ssid * wpas_dpp_add_network(struct wpa_supplicant *wpa_s,
 		if (res == 0 &&
 		    !(capa.key_mgmt_iftype[WPA_IF_STATION] &
 		      WPA_DRIVER_CAPA_KEY_MGMT_SAE) &&
-		    !(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SAE)) {
+		    !(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SAE) &&
+		    !(wpa_s->drv_flags2 & WPA_DRIVER_FLAGS2_SAE_OFFLOAD_STA)) {
 			wpa_printf(MSG_DEBUG,
 				   "DPP: SAE not supported by the driver");
 			return NULL;
@@ -1431,6 +1445,21 @@ static struct wpa_ssid * wpas_dpp_add_network(struct wpa_supplicant *wpa_s,
 		return NULL;
 	wpas_notify_network_added(wpa_s, ssid);
 	wpa_config_set_network_defaults(ssid);
+	if (wpa_s->drv_capa_known &&
+	    (wpa_s->drv_enc & WPA_DRIVER_CAPA_ENC_GCMP)) {
+		ssid->pairwise_cipher |= WPA_CIPHER_GCMP;
+		ssid->group_cipher |= WPA_CIPHER_GCMP;
+	}
+	if (wpa_s->drv_capa_known &&
+	    (wpa_s->drv_enc & WPA_DRIVER_CAPA_ENC_GCMP_256)) {
+		ssid->pairwise_cipher |= WPA_CIPHER_GCMP_256;
+		ssid->group_cipher |= WPA_CIPHER_GCMP_256;
+	}
+	if (wpa_s->drv_capa_known &&
+	    (wpa_s->drv_enc & WPA_DRIVER_CAPA_ENC_CCMP_256)) {
+		ssid->pairwise_cipher |= WPA_CIPHER_CCMP_256;
+		ssid->group_cipher |= WPA_CIPHER_CCMP_256;
+	}
 	ssid->disabled = 1;
 
 	ssid->ssid = os_malloc(conf->ssid_len);
@@ -1438,6 +1467,20 @@ static struct wpa_ssid * wpas_dpp_add_network(struct wpa_supplicant *wpa_s,
 		goto fail;
 	os_memcpy(ssid->ssid, conf->ssid, conf->ssid_len);
 	ssid->ssid_len = conf->ssid_len;
+
+	if (!wpa_bss_get(wpa_s, NULL, conf->ssid, conf->ssid_len))
+		ssid->scan_ssid = 1;
+
+#ifdef CONFIG_DPP3
+	if (conf->akm == DPP_AKM_SAE && conf->password_id[0]) {
+		size_t len = os_strlen(conf->password_id);
+
+		ssid->sae_password_id = os_zalloc(len + 1);
+		if (!ssid->sae_password_id)
+			goto fail;
+		os_memcpy(ssid->sae_password_id, conf->password_id, len);
+	}
+#endif /* CONFIG_DPP3 */
 
 	if (conf->connector) {
 		if (dpp_akm_dpp(conf->akm)) {
@@ -1496,11 +1539,16 @@ static struct wpa_ssid * wpas_dpp_add_network(struct wpa_supplicant *wpa_s,
 			ssid->ieee80211w = MGMT_FRAME_PROTECTION_OPTIONAL;
 		else
 			ssid->ieee80211w = MGMT_FRAME_PROTECTION_REQUIRED;
-		if (conf->passphrase[0]) {
+		if (conf->passphrase[0] && dpp_akm_psk(conf->akm)) {
 			if (wpa_config_set_quoted(ssid, "psk",
 						  conf->passphrase) < 0)
 				goto fail;
 			wpa_config_update_psk(ssid);
+			ssid->export_keys = 1;
+		} else if (conf->passphrase[0] && dpp_akm_sae(conf->akm)) {
+			if (wpa_config_set_quoted(ssid, "sae_password",
+						  conf->passphrase) < 0)
+				goto fail;
 			ssid->export_keys = 1;
 		} else {
 			ssid->psk_set = conf->psk_set;
@@ -1629,7 +1677,7 @@ static int wpas_dpp_process_config(struct wpa_supplicant *wpa_s,
 		return -1;
 
 	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_NETWORK_ID "%d", ssid->id);
-	wifi_wpa_send_event_with_name(WIFI_WPA_DPP_NETWORK_ADDED, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_DPP_NETWORK_ADDED,                  /* GD modify */
 				       (void *)ssid->id, 0 , wpa_s->ifname);
 
 	if (wpa_s->conf->dpp_config_processing == 2)
@@ -1659,7 +1707,7 @@ static void wpas_dpp_post_process_config(struct wpa_supplicant *wpa_s,
 					  wpa_s->dpp_reconfig_ssid_id);
 		wpa_s->dpp_reconfig_ssid = NULL;
 		wpa_s->dpp_reconfig_ssid_id = -1;
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                  /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 ,
 					       wpa_s->ifname);
 
@@ -1719,6 +1767,12 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_PSK "%s",
 			hex);
 	}
+#ifdef CONFIG_DPP3
+	if (conf->password_id[0]) {
+		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONFOBJ_IDPASS "%s",
+			conf->password_id);
+	}
+#endif /* CONFIG_DPP3 */
 	if (conf->c_sign_key) {
 		char *hex;
 		size_t hexlen;
@@ -1800,6 +1854,7 @@ static int wpas_dpp_handle_config_obj(struct wpa_supplicant *wpa_s,
 	if (!wpa_s->dpp_pb_result_indicated) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_PB_RESULT "success");
 		wpa_s->dpp_pb_result_indicated = true;
+		wpas_dpp_push_button_stop(wpa_s);
 	}
 
 #endif /* CONFIG_DPP3 */
@@ -1992,7 +2047,7 @@ fail:
 	}
 fail2:
 #endif /* CONFIG_DPP2 */
-	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 				       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	dpp_auth_deinit(wpa_s->dpp_auth);
 	wpa_s->dpp_auth = NULL;
@@ -2195,7 +2250,7 @@ static void wpas_dpp_config_result_wait_timeout(void *eloop_ctx,
 	wpa_printf(MSG_DEBUG,
 		   "DPP: Timeout while waiting for Configuration Result");
 	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONF_FAILED);
-	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 				       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	dpp_auth_deinit(auth);
 	wpa_s->dpp_auth = NULL;
@@ -2214,7 +2269,7 @@ static void wpas_dpp_conn_status_result_wait_timeout(void *eloop_ctx,
 	wpa_printf(MSG_DEBUG,
 		   "DPP: Timeout while waiting for Connection Status Result");
 	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONN_STATUS_RESULT "timeout");
-	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+	wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,                   /* GD modify */
 				       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	wpas_dpp_listen_stop(wpa_s);
 	dpp_auth_deinit(auth);
@@ -2323,7 +2378,7 @@ static void wpas_dpp_rx_conf_result(struct wpa_supplicant *wpa_s, const u8 *src,
 			auth->conf_resp_status);
 	else {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONF_FAILED);
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	}
 	dpp_auth_deinit(auth);
@@ -2465,7 +2520,7 @@ wpas_dpp_rx_presence_announcement(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!r_bootstrap || r_bootstrap_len != SHA256_MAC_LEN) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Missing or invalid required Responder Bootstrapping Key Hash attribute");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -2560,7 +2615,7 @@ wpas_dpp_rx_reconfig_announcement(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!csign_hash || csign_hash_len != SHA256_MAC_LEN) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Missing or invalid required Configurator C-sign key Hash attribute");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -2578,7 +2633,7 @@ wpas_dpp_rx_reconfig_announcement(struct wpa_supplicant *wpa_s, const u8 *src,
 	if (!fcgroup || fcgroup_len != 2) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_FAIL
 			"Missing or invalid required Finite Cyclic Group attribute");
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		return;
 	}
@@ -4338,7 +4393,7 @@ wpas_dpp_gas_req_handler(void *ctx, void *resp_ctx, const u8 *sa,
 	auth->conf_resp = resp;
 	if (!resp) {
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONF_FAILED);
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 		dpp_auth_deinit(wpa_s->dpp_auth);
 		wpa_s->dpp_auth = NULL;
@@ -4409,7 +4464,7 @@ wpas_dpp_gas_status_handler(void *ctx, struct wpabuf *resp, int ok)
 			auth->conf_resp_status);
 	else
 		wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_CONF_FAILED);
-		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR, /* GD modify */
+		wifi_wpa_send_event_with_name(WIFI_WPA_PROCESS_ERROR,               /* GD modify */
 					       (void *)WIFI_WPA_ERROR_DPP, 0 , wpa_s->ifname);
 	}
 	dpp_auth_deinit(wpa_s->dpp_auth);
@@ -4548,7 +4603,7 @@ int wpas_dpp_check_connect(struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
 
 	if (!(ssid->key_mgmt & WPA_KEY_MGMT_DPP) || !bss)
 		return 0; /* Not using DPP AKM - continue */
-	rsn = wpa_bss_get_ie(bss, WLAN_EID_RSN);
+	rsn = wpa_bss_get_rsne(wpa_s, bss, ssid, false);
 	if (rsn && wpa_parse_wpa_ie(rsn, 2 + rsn[1], &ied) == 0 &&
 	    !(ied.key_mgmt & WPA_KEY_MGMT_DPP))
 		return 0; /* AP does not support DPP AKM - continue */
@@ -5533,7 +5588,6 @@ int wpas_dpp_ca_set(struct wpa_supplicant *wpa_s, const char *cmd)
 #define DPP_PB_ANNOUNCE_PER_CHAN 3
 
 static int wpas_dpp_pb_announce(struct wpa_supplicant *wpa_s, int freq);
-static void wpas_dpp_pb_next(void *eloop_ctx, void *timeout_ctx);
 
 
 static void wpas_dpp_pb_tx_status(struct wpa_supplicant *wpa_s,
@@ -5781,6 +5835,8 @@ int wpas_dpp_push_button(struct wpa_supplicant *wpa_s, const char *cmd)
 		   "DPP: Scan to create channel list for PB discovery");
 	wpa_s->scan_req = MANUAL_SCAN_REQ;
 	wpa_s->scan_res_handler = wpas_dpp_pb_scan_res_handler;
+	wpa_supplicant_cancel_sched_scan(wpa_s);
+	wpa_drv_dpp_listen(wpa_s, true);
 	wpa_supplicant_req_scan(wpa_s, 0, 0);
 	wpa_msg(wpa_s, MSG_INFO, DPP_EVENT_PB_STATUS "started");
 	return 0;
@@ -5797,6 +5853,8 @@ void wpas_dpp_push_button_stop(struct wpa_supplicant *wpa_s)
 	wpa_s->dpp_pb_announcement = NULL;
 	if (wpa_s->dpp_pb_bi) {
 		char id[20];
+
+		wpa_drv_dpp_listen(wpa_s, false);
 
 		if (wpa_s->dpp_pb_bi == wpa_s->dpp_pkex_bi)
 			wpa_s->dpp_pkex_bi = NULL;
@@ -5838,6 +5896,8 @@ void wpas_dpp_push_button_stop(struct wpa_supplicant *wpa_s)
 		wpas_abort_ongoing_scan(wpa_s);
 		wpa_s->scan_res_handler = NULL;
 	}
+
+	offchannel_send_action_done(wpa_s);
 }
 
 #endif /* CONFIG_DPP3 */

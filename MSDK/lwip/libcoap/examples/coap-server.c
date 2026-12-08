@@ -3,7 +3,7 @@
 /* coap -- simple implementation of the Constrained Application Protocol (CoAP)
  *         as defined in RFC 7252
  *
- * Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -59,6 +59,8 @@ strndup(const char *s1, size_t n) {
 
 #include <coap3/coap.h>
 #include <coap3/coap_defines.h>
+
+static coap_context_t *global_context;
 
 #ifndef min
 #define min(a,b) ((a) < (b) ? (a) : (b))
@@ -254,7 +256,7 @@ reference_resource_data(transient_value_t *entry) {
 }
 
 #define INDEX "This is a test server made with libcoap (see https://libcoap.net)\n" \
-  "Copyright (C) 2010--2024 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
+  "Copyright (C) 2010--2025 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
 
 static void
 hnd_get_index(coap_resource_t *resource,
@@ -1027,7 +1029,9 @@ hnd_put_post_unknown(coap_resource_t *resource COAP_UNUSED,
 
   /*
    * Create a resource to handle the new URI
-   * uri_path will get deleted when the resource is removed
+   * uri_path will get deleted when the resource is removed.
+   * Not safe to set COAP_RESOURCE_SAFE_REQUEST_HANDLER here as
+   * hnd_put_post() manipulates resource associated information..
    */
   r = coap_resource_init((coap_str_const_t *)uri_path,
                          COAP_RESOURCE_FLAGS_RELEASE_URI | resource_flags);
@@ -1122,14 +1126,19 @@ init_resources(coap_context_t *ctx) {
 #if COAP_PROXY_SUPPORT
   if (reverse_proxy.entry_count) {
     /* Create a reverse proxy resource to handle PUTs */
-    r = coap_resource_reverse_proxy_init(hnd_reverse_proxy_uri, 0);
+    r = coap_resource_reverse_proxy_init(hnd_reverse_proxy_uri, COAP_RESOURCE_SAFE_REQUEST_HANDLER);
+    if (!r)
+      return;
     coap_add_resource(ctx, r);
     coap_register_event_handler(ctx, proxy_event_handler);
     coap_register_response_handler(ctx, reverse_response_handler);
     coap_register_nack_handler(ctx, proxy_nack_handler);
   } else {
 #endif /* COAP_PROXY_SUPPORT */
-    r = coap_resource_init(NULL, COAP_RESOURCE_FLAGS_HAS_MCAST_SUPPORT);
+    r = coap_resource_init(NULL,
+                           COAP_RESOURCE_FLAGS_HAS_MCAST_SUPPORT | COAP_RESOURCE_SAFE_REQUEST_HANDLER);
+    if (!r)
+      return;
     coap_register_request_handler(r, COAP_REQUEST_GET, hnd_get_index);
 
     coap_add_attr(r, coap_make_str_const("ct"), coap_make_str_const("0"), 0);
@@ -1139,7 +1148,10 @@ init_resources(coap_context_t *ctx) {
     /* store clock base to use in /time */
     my_clock_base = clock_offset;
 
-    r = coap_resource_init(coap_make_str_const("time"), resource_flags);
+    r = coap_resource_init(coap_make_str_const("time"),
+                           COAP_RESOURCE_SAFE_REQUEST_HANDLER | resource_flags);
+    if (!r)
+      return;
     coap_register_request_handler(r, COAP_REQUEST_GET, hnd_get_fetch_time);
     coap_register_request_handler(r, COAP_REQUEST_FETCH, hnd_get_fetch_time);
     coap_register_request_handler(r, COAP_REQUEST_PUT, hnd_put_time);
@@ -1187,7 +1199,9 @@ init_resources(coap_context_t *ctx) {
   }
   if (proxy_host_name_count) {
     r = coap_resource_proxy_uri_init2(hnd_forward_proxy_uri, proxy_host_name_count,
-                                      proxy_host_name_list, 0);
+                                      proxy_host_name_list, COAP_RESOURCE_SAFE_REQUEST_HANDLER);
+    if (!r)
+      return;
     coap_add_resource(ctx, r);
     coap_register_event_handler(ctx, proxy_event_handler);
     coap_register_response_handler(ctx, reverse_response_handler);
@@ -1552,7 +1566,7 @@ usage(const char *program, const char *version) {
     program = ++p;
 
   fprintf(stderr, "%s v%s -- a small CoAP implementation\n"
-          "(c) 2010,2011,2015-2024 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
+          "(c) 2010,2011,2015-2025 Olaf Bergmann <bergmann@tzi.org> and others\n\n"
           "Build: %s\n"
           "%s\n"
           , program, version, lib_build,
@@ -1937,6 +1951,7 @@ get_oscore_conf(coap_context_t *context) {
       if (oscore_seq_num_fp == NULL) {
         fprintf(stderr, "OSCORE save restart info file error: %s\n",
                 oscore_seq_save_file);
+        coap_free(buf);
         return NULL;
       }
     }
@@ -2548,7 +2563,7 @@ main(int argc, char **argv) {
   coap_set_log_level(log_level);
   coap_dtls_set_log_level(dtls_log_level);
 
-  ctx = get_context(addr_str, port_str);
+  global_context = ctx = get_context(addr_str, port_str);
   if (!ctx)
     return -1;
 
@@ -2603,7 +2618,7 @@ main(int argc, char **argv) {
   if (coap_fd != -1) {
     /* if coap_fd is -1, then epoll is not supported within libcoap */
     FD_ZERO(&m_readfds);
-    FD_SET(coap_fd, &m_readfds);
+    FD_SET((coap_fd_t)coap_fd, &m_readfds);
     nfds = coap_fd + 1;
   }
 

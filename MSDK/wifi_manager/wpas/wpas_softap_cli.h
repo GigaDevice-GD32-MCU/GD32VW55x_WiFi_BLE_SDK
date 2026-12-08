@@ -1,6 +1,7 @@
 /*
  * hostapd / Station table
  * Copyright (c) 2002-2017, Jouni Malinen <j@w1.fi>
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -11,33 +12,6 @@
     \brief   Header file for wpas softap client.
 
     \version 2023-07-20, V1.0.0, firmware for GD32VW55x
-*/
-
-/*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
-
-    Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
-    1. Redistributions of source code must retain the above copyright notice, this
-       list of conditions and the following disclaimer.
-    2. Redistributions in binary form must reproduce the above copyright notice,
-       this list of conditions and the following disclaimer in the documentation
-       and/or other materials provided with the distribution.
-    3. Neither the name of the copyright holder nor the names of its contributors
-       may be used to endorse or promote products derived from this software without
-       specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
-NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
-WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-OF SUCH DAMAGE.
 */
 
 #ifndef _WPAS_SOFTAP_CLI_H_
@@ -109,6 +83,12 @@ struct ap_cli
     uint8_t no_ht_gf_set:1;
     uint8_t no_ht_set:1;
     uint8_t ht_20mhz_set:1;
+    /* Set when ap_cli_free() is called while this client's wpa_cli_sm_step()
+     * is still running further up the call stack (sm->in_step_loop). The
+     * actual memory free (ap_cli_free_finish()) is deferred until that
+     * step() call finishes, to avoid freeing cli/cli->sm while they are
+     * still being dereferenced by the running state machine. */
+    uint8_t pending_free:1;
 
     /* the count of NULL frame we send to check whether the client is inactive or not */
     uint8_t inactive_check_cnt;
@@ -129,6 +109,11 @@ struct ap_cli * ap_cli_get(struct wpas_ap *ap, const uint8_t *addr);
 struct ap_cli * ap_cli_add(struct wpas_ap *ap, const uint8_t *addr);
 
 void ap_cli_free(struct wpas_ap *ap, struct ap_cli *cli);
+
+/* Finish freeing a client that ap_cli_free() deferred (cli->pending_free).
+ * Must only be called once the client's wpa_cli_sm_step() has returned and
+ * its sm has already been freed (or was never allocated). */
+void ap_cli_free_finish(struct wpas_ap *ap, struct ap_cli *cli);
 
 void ap_free_cli_all(struct wpas_ap *ap);
 

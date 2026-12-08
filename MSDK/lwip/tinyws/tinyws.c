@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -42,7 +42,7 @@ OF SUCH DAMAGE.
 #include "trng.h"
 #include "tinyws.h"
 
-
+#ifdef CONFIG_TINY_WEBSOCKETS
 static char *trimwhitespace(const char *str)
 {
     char *end;
@@ -64,7 +64,8 @@ static char *trimwhitespace(const char *str)
     return (char *)str;
 }
 
-char *my_strcasestr(const char *haystack, const char *needle) {
+char *my_strcasestr(const char *haystack, const char *needle)
+{
     if (!*needle) {
         return (char *)haystack;
     }
@@ -102,7 +103,6 @@ static char *find_http_header(const char *buffer, const char *key)
     }
     return NULL;
 }
-
 
 int ws_session_free(struct ws_session *ws)
 {
@@ -161,21 +161,21 @@ int ws_net_connect(struct ws_session *ws)
         return -1;
     }
     ret = -1;
-    for(p = res; p != NULL; p = p->ai_next){
+    for (p = res; p != NULL; p = p->ai_next) {
         ws->fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
 
         if (ws->fd < 0) {
             continue;
         }
 
-        if((setsockopt(ws->fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&opt, sizeof(opt))) < 0){
+        if ((setsockopt(ws->fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&opt, sizeof(opt))) < 0) {
             WS_ERROR("set keepalive failed!\n");
             close(ws->fd);
             ws->fd = -1;
             break;
         }
 
-        if((setsockopt(ws->fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option))) < 0){
+        if ((setsockopt(ws->fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option))) < 0) {
             WS_ERROR("set SO_REUSEADDR failed!\n");
             close(ws->fd);
             ws->fd = -1;
@@ -216,7 +216,7 @@ int ws_net_write(struct ws_session *ws, uint8_t *data, size_t data_len)
 
     if (ret < 0 && (err == EWOULDBLOCK || err == EAGAIN || err == ENOMEM))
         return 0;
-    else if(ret < 0)
+    else if (ret < 0)
         return -1;
     else
         return ret;
@@ -250,21 +250,21 @@ int wss_net_connect(struct ws_session *ws)
     ws->fd = -1;
     ws->tls = (void *)wss_tls_connect(&ws->fd, ws->conf.host, ws->conf.port);
 
-    if(ws->tls == NULL){
+    if (ws->tls == NULL) {
         WS_ERROR("ssl connect failed\n");
         goto exit;
     }
 
-    if((ret = setsockopt(ws->fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&opt, sizeof(opt))) < 0){
+    if ((ret = setsockopt(ws->fd, SOL_SOCKET, SO_KEEPALIVE, (const char *)&opt, sizeof(opt))) < 0) {
         WS_ERROR("set SO_KEEPALIVE failed %d\n", ret);
         goto exit;
     }
-    if((ret = setsockopt(ws->fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option))) < 0){
+    if ((ret = setsockopt(ws->fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&option, sizeof(option))) < 0) {
         WS_ERROR("set SO_REUSEADDR failed %d\n", ret);
         goto exit;
     }
 
-    if((ret = wss_tls_handshake(ws->tls)) !=0 ){
+    if ((ret = wss_tls_handshake(ws->tls)) != 0) {
         WS_ERROR("wss_tls_handshake failed %d\n", ret);
         goto exit;
     }
@@ -295,14 +295,12 @@ int wss_net_read(struct ws_session *ws, uint8_t *data, size_t data_len)
     if (ret < 0) {
         getsockopt(ws->fd, SOL_SOCKET, SO_ERROR, &err, &err_len);
     }
-    if(ret < 0 && (err == EWOULDBLOCK || err == EAGAIN || err == ENOMEM)) {
+    if (ret < 0 && (err == EWOULDBLOCK || err == EAGAIN || err == ENOMEM)) {
         return 0;
-    }
-    else if(ret < 0){
+    } else if (ret < 0) {
         WS_DEBUG("wss_tls_read failed %d", ret);
         return -1;
-    }
-    else
+    } else
         return ret;
 }
 
@@ -317,14 +315,12 @@ int wss_net_write(struct ws_session *ws, uint8_t *data, size_t data_len)
     if (ret < 0) {
         getsockopt(ws->fd, SOL_SOCKET, SO_ERROR, &err, &err_len);
     }
-    if(ret < 0 && (err == EWOULDBLOCK || err == EAGAIN || err == ENOMEM)) {
+    if (ret < 0 && (err == EWOULDBLOCK || err == EAGAIN || err == ENOMEM)) {
         return 0;
-    }
-    else if(ret < 0){
+    } else if (ret < 0) {
         WS_DEBUG("ssl_write failed, return: %d", ret);
         return -1;
-    }
-    else
+    } else
         return ret;
 }
 
@@ -370,18 +366,18 @@ int ws_session_connect(struct ws_session *ws)
     mbedtls_base64_encode(client_key, out_len, &out_len, (const uint8_t *)random_key, sizeof(random_key));
 
     int len = snprintf((char *)ws->tx_buf, ws->tx_buf_size,
-                         "GET %s HTTP/1.1\r\n"
-                         "Connection: Upgrade\r\n"
-                         "Host: %s:%d\r\n"
-                         "User-Agent: %s\r\n"
-                         "Upgrade: websocket\r\n"
-                         "Sec-WebSocket-Version: 13\r\n"
-                         "Sec-WebSocket-Key: %s\r\n",
-                         (ws_conf->path[0] != 0) ? ws_conf->path: "/",
-                         ws_conf->host,
-                         ws_conf->port,
-                         user_agent_ptr,
-                         client_key);
+        "GET %s HTTP/1.1\r\n"
+        "Connection: Upgrade\r\n"
+        "Host: %s:%d\r\n"
+        "User-Agent: %s\r\n"
+        "Upgrade: websocket\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "Sec-WebSocket-Key: %s\r\n",
+        (ws_conf->path[0] != 0) ? ws_conf->path : "/",
+        ws_conf->host,
+        ws_conf->port,
+        user_agent_ptr,
+        client_key);
     if (len <= 0 || len >= ws->tx_buf_size) {
         WS_ERROR("websocket request, tx buf size exceed, len: %d, buffer size: %d", len, ws->tx_buf_size);
         return -1;
@@ -443,7 +439,7 @@ int ws_session_connect(struct ws_session *ws)
         WS_ERROR("Sec-WebSocket-Accept not found");
         return -1;
     } else {
-         WS_DEBUG("Sec-WebSocket-Accept KEY %s", server_key);
+        WS_DEBUG("Sec-WebSocket-Accept KEY %s", server_key);
     }
 
     uint8_t local_sha1[20];
@@ -561,7 +557,10 @@ static int ws_read_hdr(struct ws_session *ws, uint8_t *buf, int len)
     rx_frame->hdr_recved = false;
 
     if ((read_len = ws->net_read(ws, p, header)) <= 0) {
-        WS_ERROR("Error read data");
+        if (read_len == 0)
+            WS_DEBUG("peer closed connection");
+        else
+            WS_ERROR("read failed: %d", read_len);
         return read_len;
     }
 
@@ -605,10 +604,11 @@ static int ws_read_hdr(struct ws_session *ws, uint8_t *buf, int len)
     }
 
     if (mask) {
-        // Read and store mask
-        if (payload_len != 0 && (read_len = ws->net_read(ws, p, mask_len)) <= 0) {
-            WS_ERROR("Error read data");
-            return read_len;
+        /* RFC 6455 5.2: the masking key is present whenever MASK is set,
+           even for a zero-length payload (e.g. an empty PING/CLOSE) */
+        if ((read_len = ws->net_read(ws, p, mask_len)) != mask_len) {
+            WS_ERROR("Error read mask key: %d", read_len);
+            return (read_len < 0) ? read_len : -1;
         }
         memcpy(rx_frame->mask_key, p, mask_len);
     } else {
@@ -661,7 +661,9 @@ static int ws_handle_ctrl(struct ws_session *ws)
         }
 
         if (rx_frame->op == WS_OPCODE_PING) {
-            ctrl_len = ws_write(ws, WS_OPCODE_PONG | WS_FIN, WS_MASK, to_send,
+            /* Use the session mask flag: client frames are masked, server
+               frames MUST NOT be masked (RFC 6455 5.1) */
+            ctrl_len = ws_write(ws, WS_OPCODE_PONG | WS_FIN, ws->mask_flag, to_send,
                                 payload_len);
             if (ctrl_len != payload_len) {
                 WS_ERROR("PONG send failed (payload_len=%d, written_len=%d)", payload_len, ctrl_len);
@@ -673,7 +675,7 @@ static int ws_handle_ctrl(struct ws_session *ws)
             rx_frame->hdr_recved = false;
 
         } else if (rx_frame->op == WS_OPCODE_CLOSE) {
-            if (ws_write(ws, WS_OPCODE_CLOSE | WS_FIN, WS_MASK, NULL, 0) < 0) {
+            if (ws_write(ws, WS_OPCODE_CLOSE | WS_FIN, ws->mask_flag, NULL, 0) < 0) {
                 WS_ERROR("Sending CLOSE frame with 0 payload failed");
                 ret = -1;
                 break;
@@ -692,7 +694,7 @@ static int ws_handle_ctrl(struct ws_session *ws)
             ws->wait_for_pong_resp = false;
             ret = 2;
         }
-    } while(0);
+    } while (0);
 
     sys_mfree(to_send);
     return ret > 0 ? 0 : ret;
@@ -707,7 +709,7 @@ int ws_read(struct ws_session *ws, uint8_t *buf, int len)
     uint8_t ws_hdr[WEBSOCKET_HDR_SIZE];
 
     if (!rx_frame->hdr_recved) {
-        if ( (read_len = ws_read_hdr(ws, &ws_hdr[0], WEBSOCKET_HDR_SIZE)) < 0) {
+        if ((read_len = ws_read_hdr(ws, &ws_hdr[0], WEBSOCKET_HDR_SIZE)) < 0) {
             rx_frame->remaining = 0;
             // rx_frame->pos = 0;
             return read_len;
@@ -732,7 +734,7 @@ int ws_read(struct ws_session *ws, uint8_t *buf, int len)
         event = WS_EVENT_RX_BIN_DATA;
 
     while (rx_frame->remaining) {
-        if ( (read_len = ws_read_data(ws, buf + rx_frame->pos, len - rx_frame->pos)) <= 0) {
+        if ((read_len = ws_read_data(ws, buf + rx_frame->pos, len - rx_frame->pos)) <= 0) {
             WS_ERROR("Error reading payload data");
             rx_frame->hdr_recved = false;
             rx_frame->remaining = 0;
@@ -805,85 +807,85 @@ static void ws_session_task(void *arg)
     while (ws->run) {
         sys_mutex_get(&ws->lock);
         switch (ws->state) {
-            case WS_STATE_INIT:
-                if (ws_session_connect(ws) < 0) {
-                    WS_ERROR(" net connect failed");
-                    ws_net_error_abort(ws);
-                    break;
-                }
-                WS_DEBUG("Connected to %s://%s:%d", ws->conf.scheme, ws->conf.host, ws->conf.port);
-
-                ws->state = WS_STATE_CONNECTED;
-                ws->wait_for_pong_resp = false;
-                ws->ind(ws, WS_EVENT_CONNECTED, NULL, 0);
-
+        case WS_STATE_INIT:
+            if (ws_session_connect(ws) < 0) {
+                WS_ERROR(" net connect failed");
+                ws_net_error_abort(ws);
                 break;
-            case WS_STATE_CONNECTED:
-                if (readable < 0) {
-                    ws_net_error_abort(ws);
-                    break;
-                }
+            }
+            WS_DEBUG("Connected to %s://%s:%d", ws->conf.scheme, ws->conf.host, ws->conf.port);
 
-                if (sys_current_time_get() - ws->ping_tick_ms > ws->conf.ping_interval_sec*1000) {
-                    ws->ping_tick_ms = sys_current_time_get();
-                    WS_DEBUG("Sending PING...");
-                    ws_write(ws, WS_OPCODE_PING | WS_FIN, WS_MASK, NULL, 0);
+            ws->state = WS_STATE_CONNECTED;
+            ws->wait_for_pong_resp = false;
+            ws->ind(ws, WS_EVENT_CONNECTED, NULL, 0);
 
-                    if (!ws->wait_for_pong_resp && ws->conf.pingpong_timeout_sec) {
-                        ws->pingpong_tick_ms = sys_current_time_get();
-                        ws->wait_for_pong_resp = true;
-                    }
-                }
+            break;
+        case WS_STATE_CONNECTED:
+            if (readable < 0) {
+                ws_net_error_abort(ws);
+                break;
+            }
 
-                if (sys_current_time_get() - ws->pingpong_tick_ms > ws->conf.pingpong_timeout_sec * 1000 ) {
-                    if (ws->wait_for_pong_resp) {
-                        WS_ERROR("Error, no PONG received for more than %d seconds after PING", ws->conf.pingpong_timeout_sec);
-                        ws_net_error_abort(ws);
-                        break;
-                    }
-                }
-
-                if (readable == 0) {
-                    WS_DEBUG("session no data");
-                    break;
-                }
+            if (sys_current_time_get() - ws->ping_tick_ms > ws->conf.ping_interval_sec * 1000) {
                 ws->ping_tick_ms = sys_current_time_get();
+                WS_DEBUG("Sending PING...");
+                ws_write(ws, WS_OPCODE_PING | WS_FIN, ws->mask_flag, NULL, 0);
 
-                if (ws_read(ws, ws->rx_buf, ws->rx_buf_size) < 0) {
-                    WS_ERROR("read data failed");
+                if (!ws->wait_for_pong_resp && ws->conf.pingpong_timeout_sec) {
+                    ws->pingpong_tick_ms = sys_current_time_get();
+                    ws->wait_for_pong_resp = true;
+                }
+            }
+
+            if (sys_current_time_get() - ws->pingpong_tick_ms > ws->conf.pingpong_timeout_sec * 1000) {
+                if (ws->wait_for_pong_resp) {
+                    WS_ERROR("Error, no PONG received for more than %d seconds after PING", ws->conf.pingpong_timeout_sec);
                     ws_net_error_abort(ws);
                     break;
                 }
-                break;
+            }
 
-            case WS_STATE_NET_ERROR:
-                ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
-                if (!ws->auto_reconnect) {
-                    ws->run = false;
-                    // ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
-                    break;
+            if (readable == 0) {
+                WS_DEBUG("session no data");
+                break;
+            }
+            ws->ping_tick_ms = sys_current_time_get();
+
+            if (ws_read(ws, ws->rx_buf, ws->rx_buf_size) < 0) {
+                WS_ERROR("read data failed");
+                ws_net_error_abort(ws);
+                break;
+            }
+            break;
+
+        case WS_STATE_NET_ERROR:
+            ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
+            if (!ws->auto_reconnect) {
+                ws->run = false;
+                // ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
+                break;
+            }
+
+            if (sys_current_time_get() - ws->reconnect_tick_ms > ws->wait_timeout_ms) {
+                ws->state = WS_STATE_INIT;
+                ws->reconnect_tick_ms = sys_current_time_get();
+                WS_DEBUG("Reconnecting...");
+            }
+            break;
+
+        case WS_STATE_CLOSING:
+            if (!ws->close_sended) {
+                if (ws_write(ws, WS_OPCODE_CLOSE | WS_FIN, ws->mask_flag, NULL, 0) < 0) {
+                    WS_ERROR("send close failed, close it anyway\r\n");
                 }
+                ws->close_sended = true;
+            }
+            ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
+            break;
 
-                if (sys_current_time_get() - ws->reconnect_tick_ms > ws->wait_timeout_ms) {
-                    ws->state = WS_STATE_INIT;
-                    ws->reconnect_tick_ms = sys_current_time_get();
-                    WS_DEBUG("Reconnecting...");
-                }
-                break;
-
-            case WS_STATE_CLOSING:
-                if (!ws->close_sended) {
-                    if (ws_write(ws, WS_OPCODE_CLOSE | WS_FIN, WS_MASK, NULL, 0) < 0) {
-                        WS_ERROR("send close failed, close it anyway\r\n");
-                    }
-                    ws->close_sended = true;
-                }
-                ws->ind(ws, WS_EVENT_DISCONNECT, NULL, 0);
-                break;
-
-            default:
-                WS_DEBUG("default state: %d", ws->state);
-                break;
+        default:
+            WS_DEBUG("default state: %d", ws->state);
+            break;
         }
 
         sys_mutex_put(&ws->lock);
@@ -895,8 +897,7 @@ static void ws_session_task(void *arg)
             }
         } else if (WS_STATE_NET_ERROR == ws->state) {
             sys_ms_sleep(ws->wait_timeout_ms);
-        }
-        else if (WS_STATE_CLOSING == ws->state) {
+        } else if (WS_STATE_CLOSING == ws->state) {
             if (ws->close_sended) {
                 WS_DEBUG("websocket is closed");
                 ws->run = false;
@@ -962,7 +963,7 @@ int ws_session_write(struct ws_session *ws, int op, uint8_t *buf, int len, uint3
 
         sys_memcpy(ws->tx_buf, pos, to_len);
 
-        if ((ret = ws_write(ws, send_op, WS_MASK, ws->tx_buf, to_len)) < 0) {
+        if ((ret = ws_write(ws, send_op, ws->mask_flag, ws->tx_buf, to_len)) < 0) {
             WS_ERROR("ws sesstion send failed");
             ws_net_error_abort(ws);
             break;
@@ -1029,7 +1030,7 @@ int ws_session_close(struct ws_session *ws)
         } else {
             ws->run = false;
         }
-    }while (0);
+    } while (0);
 
     sys_mutex_put(&ws->lock);
 
@@ -1047,7 +1048,7 @@ int ws_session_close(struct ws_session *ws)
     return 0;
 }
 
-struct ws_session *ws_session_init(char *url, int port, char *path, char* origin, int tx_buf_len, int rx_buf_len, ws_event_indicate_fun_t ind)
+struct ws_session *ws_session_init(char *url, int port, char *path, char *origin, int tx_buf_len, int rx_buf_len, ws_event_indicate_fun_t ind)
 {
 
     struct ws_session *ws = (struct ws_session *)sys_malloc(sizeof(struct ws_session));
@@ -1055,14 +1056,14 @@ struct ws_session *ws_session_init(char *url, int port, char *path, char* origin
     if (url == NULL)
         return NULL;
 
-    if(ws == NULL){
+    if (ws == NULL) {
         WS_ERROR("malloc session failed");
         return NULL;
     }
     sys_memset(ws, 0, sizeof(struct ws_session));
     ws->task_handle = NULL;
-    ws->lock        = NULL;
-    ws->exit_sem    = NULL;
+    ws->lock = NULL;
+    ws->exit_sem = NULL;
     ws->conf.port = port;
 
     if (origin && strlen(origin) >= sizeof(ws->conf.origin)) {
@@ -1071,7 +1072,7 @@ struct ws_session *ws_session_init(char *url, int port, char *path, char* origin
         return NULL;
     }
 
-    if(origin) {
+    if (origin) {
         sys_memcpy(ws->conf.origin, origin, strlen(origin));
     }
 
@@ -1081,24 +1082,22 @@ struct ws_session *ws_session_init(char *url, int port, char *path, char* origin
         return NULL;
     }
 
-    if(path)
+    if (path)
         sys_memcpy(ws->conf.path, path, strlen(path));
 
-    if (!strncmp(url, "wss://", strlen("wss://"))){
+    if (!strncmp(url, "wss://", strlen("wss://"))) {
         sys_memcpy(ws->conf.host, (url + strlen("wss://")), (strlen(url) - strlen("wss://")));
         ws->conf.ssl = 1;
         ws->conf.scheme = "wss";
-        if(ws->conf.port <= 0)
+        if (ws->conf.port <= 0)
             ws->conf.port = 443;
-    }
-    else if(!strncmp(url, "ws://", strlen("ws://"))){
+    } else if (!strncmp(url, "ws://", strlen("ws://"))) {
         sys_memcpy(ws->conf.host, (url + strlen("ws://")), (strlen(url) - strlen("ws://")));
         ws->conf.ssl = 0;
         ws->conf.scheme = "ws";
-        if(ws->conf.port <= 0)
+        if (ws->conf.port <= 0)
             ws->conf.port = 80;
-    }
-    else {
+    } else {
         WS_ERROR("ERROR: Url format is wrong: %s", url);
         sys_mfree(ws);
         return NULL;
@@ -1123,7 +1122,7 @@ struct ws_session *ws_session_init(char *url, int port, char *path, char* origin
     sys_memset(ws->tx_buf, 0, tx_buf_len);
     sys_memset(ws->rx_buf, 0, rx_buf_len);
 
-    if(ws_set_net_ops(ws) < 0){
+    if (ws_set_net_ops(ws) < 0) {
         WS_ERROR("ERROR: Init function failed");
         ws_session_free(ws);
         return NULL;
@@ -1132,6 +1131,7 @@ struct ws_session *ws_session_init(char *url, int port, char *path, char* origin
     ws->conf.ping_interval_sec = 60;
     ws->conf.pingpong_timeout_sec = 60;
     ws->ping_tick_ms = sys_current_time_get();
+    ws->mask_flag = WS_MASK;  /* client side: always mask */
     sys_mutex_init(&ws->lock);
     sys_sema_init_ext(&ws->exit_sem, 1, 0);
     ws->ind = ind;
@@ -1143,8 +1143,8 @@ int ws_parse_uri(struct ws_session *ws, const char *uri)
     if (!ws || !uri)
         return -1;
 
-    char host[128] = {0};
-    char path[128] = {0};
+    char host[WS_MAX_HOST_LEN] = {0};
+    char path[WS_MAX_PATH_LEN] = {0};
     int port = 0;
     bool port_default;
 
@@ -1239,6 +1239,9 @@ int at_ws_session_init(
     ws_event_indicate_fun_t ind
 )
 {
+    uint8_t *new_tx_buf = NULL;
+    uint8_t *new_rx_buf = NULL;
+
     if (ws == NULL || *ws == NULL) {
         return -1;
     }
@@ -1284,20 +1287,28 @@ int at_ws_session_init(
 
     (*ws)->fd = -1;
 
+    new_tx_buf = (uint8_t *)sys_malloc(ws_info->tx_buf_size);
+    new_rx_buf = (uint8_t *)sys_malloc(ws_info->tx_buf_size);
+    if (!new_tx_buf || !new_rx_buf) {
+        if (new_tx_buf) {
+            sys_mfree(new_tx_buf);
+        }
+        if (new_rx_buf) {
+            sys_mfree(new_rx_buf);
+        }
+        WS_ERROR("ERROR: Malloc tx rx buffer memory fail\r\n");
+        goto Error;
+    }
+
     if ((*ws)->tx_buf) {
         sys_mfree((*ws)->tx_buf);
     }
-    (*ws)->tx_buf = (uint8_t *)sys_malloc(ws_info->tx_buf_size);
+    (*ws)->tx_buf = new_tx_buf;
 
     if ((*ws)->rx_buf) {
         sys_mfree((*ws)->rx_buf);
     }
-    (*ws)->rx_buf = (uint8_t *)sys_malloc(ws_info->tx_buf_size);
-
-    if (!(*ws)->tx_buf || !(*ws)->rx_buf) {
-        WS_ERROR("ERROR: Malloc tx rx buffer memory fail\r\n");
-        goto Error;
-    }
+    (*ws)->rx_buf = new_rx_buf;
 
     if (ws_set_net_ops(*ws) < 0) {
         WS_ERROR("ERROR: Init function failed\r\n");
@@ -1337,6 +1348,7 @@ int at_ws_session_init(
     (*ws)->close_sended = false;
     (*ws)->run = false;
     (*ws)->wait_for_pong_resp = false;
+    (*ws)->mask_flag = WS_MASK;  /* client side: always mask */
     (*ws)->tls = NULL;
     sys_mutex_init(&(*ws)->lock);
     sys_sema_init_ext(&(*ws)->exit_sem, 1, 0);
@@ -1352,7 +1364,7 @@ Error:
     return -1;
 }
 
-int ws_session_start(struct ws_session* ws)
+int ws_session_start(struct ws_session *ws)
 {
     if (ws == NULL) {
         return -1;
@@ -1363,7 +1375,7 @@ int ws_session_start(struct ws_session* ws)
     }
 
     ws->task_handle = sys_task_create(NULL, (const uint8_t *)"ws_client", NULL, WS_TASK_STK_SIZE, WS_TASK_QUEUE_SIZE, 0, WS_TASK_PRIO,
-                    (task_func_t)ws_session_task, ws);
+        (task_func_t)ws_session_task, ws);
 
     if (ws->task_handle == NULL)
         return -1;
@@ -1371,7 +1383,7 @@ int ws_session_start(struct ws_session* ws)
     return 0;
 }
 
-int ws_session_set_header(struct ws_session *ws, const char * header)
+int ws_session_set_header(struct ws_session *ws, const char *header)
 {
     if (ws == NULL || header == NULL)
         return -1;
@@ -1417,3 +1429,5 @@ int ws_session_set_auth(struct ws_session *ws, const char *auth)
     ws->conf.auth[strlen(auth)] = '\0';
     return 0;
 }
+
+#endif /* CONFIG_TINY_WEBSOCKETS */

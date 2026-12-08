@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -155,6 +155,7 @@ typedef struct
 /* Set security information response structure for @ref BLE_CONN_EVT_SEC_INFO_SET_RSP */
 typedef struct
 {
+    uint8_t         conn_idx;       /*!< Connection index */
     uint16_t        status;         /*!< Set security information response status, @ref ble_status_t */
 } ble_conn_sec_info_set_rsp_t;
 

@@ -1,7 +1,7 @@
 /* coap_str.c -- strings to be used in the CoAP library
  *
- * Copyright (C) 2010,2011,2022-2024 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (c) 2024, GigaDevice Semiconductor Inc.
+ * Copyright (C) 2010,2011,2022-2025 Olaf Bergmann <bergmann@tzi.org>
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -114,7 +114,8 @@ coap_new_bin_const(const uint8_t *data, size_t size) {
   coap_string_t *s = coap_new_string(size);
   if (!s)
     return NULL;
-  memcpy(s->s, data, size);
+  if (data)
+    memcpy(s->s, data, size);
   s->length = size;
   return (coap_bin_const_t *)s;
 }

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -138,6 +138,7 @@ static int at_cmd_post_wait_rsp(char *cmd, size_t cmd_len, uint8_t *buf, size_t 
     sys_task_wait(0, recv_ack); // wait forever
     if (recv_ack->status != 0) {
         app_print("at cmd excute error\r\n");
+        return -4;
     } else {
         if (strstr(recv_ack->ack, "OK") || strstr(recv_ack->ack, ">")) {
             return 0;
@@ -188,6 +189,28 @@ Retry_wifi_connect:
     sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
     sys_ms_sleep(100);
 
+    /* Switch to normal mode */
+    sys_memset(atcmd, 0, ATCMD_FIXED_LEN);
+    cmd_len = co_snprintf(atcmd, ATCMD_FIXED_LEN, "AT+CIPMODE=0");
+
+    ret = at_cmd_post_wait_rsp(atcmd, cmd_len, NULL, 0, &recv_info);
+    if (ret < 0 || strstr(recv_info.ack, "ERROR")) {
+        app_print("Switch to normal mode failed (ret %d).\r\n", ret);
+    }
+    sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
+
+    sys_ms_sleep(20);
+
+    /* Open cipmux: must precede AT+CIPSTART with con_id, and is rejected once a link exists */
+    sys_memset(atcmd, 0, ATCMD_FIXED_LEN);
+    cmd_len = co_snprintf(atcmd, ATCMD_FIXED_LEN, "AT+CIPMUX=1");
+
+    ret = at_cmd_post_wait_rsp(atcmd, cmd_len, NULL, 0, &recv_info);
+    if (ret < 0 || strstr(recv_info.ack, "ERROR")) {
+        app_print("Open cipmux failed (ret %d).\r\n", ret);
+    }
+    sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
+
     /*
     * 4. Start TCP client
     */
@@ -201,29 +224,6 @@ Retry_tcp_connect:
         app_print("TCP connect failed (ret %d).\r\n", ret);
         sys_ms_sleep(3000);
         goto Retry_tcp_connect;
-    }
-    sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
-
-    sys_ms_sleep(20);
-    /* 5.1 Switch to normal mode */
-    sys_memset(atcmd, 0, ATCMD_FIXED_LEN);
-    cmd_len = co_snprintf(atcmd, ATCMD_FIXED_LEN, "AT+CIPMODE=0");
-
-    ret = at_cmd_post_wait_rsp(atcmd, cmd_len, NULL, 0, &recv_info);
-    if (ret < 0 || strstr(recv_info.ack, "ERROR")) {
-        app_print("Switch to normal mode failed (ret %d).\r\n", ret);
-    }
-    sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
-
-    sys_ms_sleep(20);
-
-    /* 5.2 Open cipmux */
-    sys_memset(atcmd, 0, ATCMD_FIXED_LEN);
-    cmd_len = co_snprintf(atcmd, ATCMD_FIXED_LEN, "AT+CIPMUX=1");
-
-    ret = at_cmd_post_wait_rsp(atcmd, cmd_len, NULL, 0, &recv_info);
-    if (ret < 0 || strstr(recv_info.ack, "ERROR")) {
-        app_print("Open cipmux failed (ret %d).\r\n", ret);
     }
     sys_memset(&recv_info, 0, sizeof(at_cmd_recv_info_t));
 
@@ -373,6 +373,19 @@ static void spi_master_tcp_recv_task(void *param)
 
 static void start_task(void *param)
 {
+    /* semaphores must exist before the handshake EXTI is enabled */
+    if (sys_sema_init(&spi_slave_ready_sema, 0)) {
+        goto Exit;
+    }
+
+    if (sys_mutex_init(&spi_master_send_mutex)) {
+        goto Exit;
+    }
+
+    if (sys_sema_init(&spi_slave_notify_data_sema, 0)) {
+        goto Exit;
+    }
+
     /**
      * 1. Init SPI Master
      */
@@ -386,18 +399,6 @@ static void start_task(void *param)
     }
 
     spi_enable();
-
-    if (sys_sema_init(&spi_slave_ready_sema, 0)) {
-        goto Exit;
-    }
-
-    if (sys_mutex_init(&spi_master_send_mutex)) {
-        goto Exit;
-    }
-
-    if (sys_sema_init(&spi_slave_notify_data_sema, 0)) {
-        goto Exit;
-    }
 
     // task 2 tcp recv data
     at_cmd_handle_task_handle = sys_task_create(NULL, (const uint8_t *)"at handle task", NULL,

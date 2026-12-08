@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -61,12 +61,19 @@ extern "C" {
 
 #define WIFI_MGMT_MAX_RETRY_INTERVAL            7200000 //300000  // unit: ms
 
-#define WIFI_MGMT_CONNECT_BLOCK_TIME    \
-    (((WIFI_MGMT_CONNECT_RETRY_LIMIT) * (WIFI_MGMT_CONNECT_RETRY_LIMIT - 1) * \
-    (WIFI_MGMT_CONNECT_RETRY_INTERVAL) >> 1) + 14000)   // 20s in total
 #define WIFI_MGMT_WPS_CONNECT_BLOCK_TIME        120000  // 2 minutes
+#define WIFI_MGMT_SCAN_BLOCK_TIME               2500    // unit: ms
+#define WIFI_AP_AUTO_CHANNEL                    0       // softap channel 0 means select the channel automatically (ACS)
+#define WIFI_MGMT_AP_ACS_SCAN_BLOCK_TIME        5000    // unit: ms, scan wait time of softap auto channel
+#define WIFI_MGMT_AP_ACS_DEFAULT_CHANNEL        1       // used when auto channel selection fails
+#define WIFI_MGMT_AP_ACS_SCAN_PASSIVE           1       // 1: passive scan for ACS, so that channel load is not inflated by probe responses
+#define WIFI_MGMT_SCAN_FLAG_PASSIVE             0x0001  // reason of WIFI_MGMT_EVENT_SCAN_CMD: passive scan
 #define WIFI_MGMT_DHCP_POLLING_LIMIT            200     // max polling times
 #define WIFI_MGMT_DHCP_POLLING_INTERVAL         100     // unit: ms
+#define WIFI_MGMT_CONNECT_BLOCK_TIME                                            \
+    (((WIFI_MGMT_CONNECT_RETRY_LIMIT) * (WIFI_MGMT_CONNECT_RETRY_LIMIT - 1) *   \
+    (WIFI_MGMT_CONNECT_RETRY_INTERVAL) >> 1) +                                  \
+    (WIFI_MGMT_DHCP_POLLING_LIMIT * WIFI_MGMT_DHCP_POLLING_INTERVAL)) // 26000 ms
 
 #ifdef CONFIG_IPV6_SUPPORT
 /** Router solicitations are sent in 4 second intervals (see RFC 4861, ch. 6.3.7) */
@@ -203,6 +210,8 @@ typedef enum {
 
     WIFI_MGMT_EVENT_FT_ROAMING_CMD,
 
+    WIFI_MGMT_EVENT_NAN,        /* NAN USD (msdk wpas engine), reason: enum wifi_nan_usd_msg */
+
     WIFI_MGMT_EVENT_MAX,
     WIFI_MGMT_EVENT_NUM = WIFI_MGMT_EVENT_MAX - WIFI_MGMT_EVENT_START - 1,
 } wifi_management_event_t;
@@ -272,6 +281,7 @@ typedef struct wifi_management_sm_data {
 
     uint8_t preroam_enable;
     uint8_t preroam_start;
+    uint8_t preroam_force_scan_once;
     uint8_t polling_scan;
     uint16_t polling_scan_count;
     uint8_t preroam_bssid_bk[WIFI_ALEN];

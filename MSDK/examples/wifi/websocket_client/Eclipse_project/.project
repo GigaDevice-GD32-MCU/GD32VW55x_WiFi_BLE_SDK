@@ -77,237 +77,247 @@
 		<link>
 			<name>lwip/altcp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/altcp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/altcp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/altcp_alloc.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/altcp_alloc.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/altcp_alloc.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/altcp_tcp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/altcp_tcp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/altcp_tcp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/altcp_tls_mbedtls.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/apps/altcp_tls/altcp_tls_mbedtls.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/apps/altcp_tls/altcp_tls_mbedtls.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/altcp_tls_mbedtls_mem.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/apps/altcp_tls/altcp_tls_mbedtls_mem.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/apps/altcp_tls/altcp_tls_mbedtls_mem.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/api_lib.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/api_lib.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/api_lib.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/api_msg.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/api_msg.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/api_msg.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/autoip.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/autoip.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/autoip.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/def.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/def.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/def.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/dhcp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/dhcp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/dhcp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/dhcpd.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/port/dhcpd.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/port/dhcpd.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/dns.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/dns.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/dns.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/dnsd.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/port/dnsd.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/port/dnsd.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/err.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/err.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/err.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/etharp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/etharp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/etharp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/ethernet.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/netif/ethernet.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/netif/ethernet.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/icmp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/icmp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/icmp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/igmp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/igmp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/igmp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/inet_chksum.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/inet_chksum.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/inet_chksum.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/init.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/init.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/init.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/ip.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ip.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ip.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/ip4.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/ip4.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/ip4.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/ip4_addr.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/ip4_addr.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/ip4_addr.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/ip4_frag.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/ipv4/ip4_frag.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/ipv4/ip4_frag.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/lwip_sockets_demo.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/demo/lwip_sockets_demo.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/demo/lwip_sockets_demo.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/lwiperf.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/apps/lwiperf/lwiperf.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/apps/lwiperf/lwiperf.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/mem.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/mem.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/mem.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/memp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/memp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/memp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/netbuf.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/netbuf.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/netbuf.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/netdb.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/netdb.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/netdb.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/netif.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/netif.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/netif.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/netifapi.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/netifapi.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/netifapi.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/pbuf.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/pbuf.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/pbuf.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/raw.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/raw.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/raw.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/sntp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/apps/sntp/sntp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/apps/sntp/sntp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/sockets.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/sockets.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/sockets.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/stats.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/stats.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/stats.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/sys.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/sys.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/sys.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/sys_arch.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/port/sys_arch.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/port/sys_arch.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/tcp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/tcp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/tcp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/tcp_in.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/tcp_in.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/tcp_in.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/tcp_out.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/tcp_out.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/tcp_out.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/tcpip.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/api/tcpip.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/api/tcpip.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/timeouts.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/timeouts.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/timeouts.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/udp.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/src/core/udp.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/src/core/udp.c</locationURI>
 		</link>
 		<link>
 			<name>lwip/wifi_netif.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip-2.2.0/port/wifi_netif.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/lwip/port/wifi_netif.c</locationURI>
 		</link>
 		<link>
 			<name>main/websocket_client_main.c</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/src/websocket_client_main.c</locationURI>
+		</link>
+		<link>
+			<name>tinyws/tinyws.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/tinyws/tinyws.c</locationURI>
+		</link>
+		<link>
+			<name>tinyws/ws_ssl.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/lwip/tinyws/ws_ssl.c</locationURI>
 		</link>
 		<link>
 			<name>mbedtls/mbedtls</name>
@@ -420,6 +430,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/wifi_manager/wifi_management.c</locationURI>
 		</link>
 		<link>
+			<name>wifi_manager/wifi_nan_usd.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/wifi_manager/wifi_nan_usd.c</locationURI>
+		</link>
+		<link>
 			<name>wifi_manager/wifi_net_ip.c</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/wifi_manager/wifi_net_ip.c</locationURI>
@@ -443,11 +458,6 @@
 			<name>lwip/.settings/language.settings.xml</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/lwip/.settings/language.settings.xml</locationURI>
-		</link>
-		<link>
-			<name>mbedtls/mbedtls/.github</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
 			<name>mbedtls/mbedtls/aes.c</name>
@@ -803,6 +813,11 @@
 			<name>mbedtls/mbedtls/psa_crypto_pake.c</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/mbedtls/mbedtls/library/psa_crypto_pake.c</locationURI>
+		</link>
+		<link>
+			<name>mbedtls/mbedtls/psa_crypto_random.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/mbedtls/mbedtls/library/psa_crypto_random.c</locationURI>
 		</link>
 		<link>
 			<name>mbedtls/mbedtls/psa_crypto_rsa.c</name>

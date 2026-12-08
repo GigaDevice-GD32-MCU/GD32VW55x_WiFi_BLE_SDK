@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -365,6 +365,7 @@ void app_scan_mgr_init(void)
 void ble_init(void)
 {
     ble_init_param_t param = {0};
+    ble_task_param_t task_param = {0};
     ble_os_api_t os_interface = {
       .os_malloc = sys_malloc,
       .os_calloc = sys_calloc,
@@ -392,10 +393,10 @@ void ble_init(void)
     param.keys_user_mgr = false;
     param.pairing_mode = BLE_GAP_PAIRING_SECURE_CONNECTION | BLE_GAP_PAIRING_LEGACY;
     param.privacy_cfg = BLE_GAP_PRIV_CFG_PRIV_EN_BIT;
-    param.ble_task_stack_size = BLE_STACK_TASK_STACK_SIZE;
-    param.ble_task_priority = BLE_STACK_TASK_PRIORITY;
-    param.ble_app_task_stack_size = BLE_APP_TASK_STACK_SIZE;
-    param.ble_app_task_priority = BLE_APP_TASK_PRIORITY;
+    task_param.ble_task_stack_size = BLE_STACK_TASK_STACK_SIZE;
+    task_param.ble_task_priority = BLE_STACK_TASK_PRIORITY;
+    task_param.ble_app_task_stack_size = BLE_APP_TASK_STACK_SIZE;
+    task_param.ble_app_task_priority = BLE_APP_TASK_PRIORITY;
     param.en_cfg = 0;
     param.p_os_api = &os_interface;
     ble_sw_init(&param);
@@ -408,6 +409,8 @@ void ble_init(void)
     ble_datatrans_cli_rx_cb_reg(app_datatrans_cli_rx_callback);
     /* The BLE interrupt must be enabled after ble_sw_init. */
     ble_irq_enable();
+
+    ble_sw_task_create(&task_param);
 }
 
 /*!

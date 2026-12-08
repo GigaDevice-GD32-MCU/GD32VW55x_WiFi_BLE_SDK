@@ -1,6 +1,6 @@
 /* coap_debug.c -- debug utilities
  *
- * Copyright (C) 2010--2012,2014--2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2010--2012,2014--2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -1327,7 +1327,7 @@ coap_debug_set_packet_loss(const char *loss_level) {
   if (*end == '%') {
     if (n > 100)
       n = 100;
-    packet_loss_level = n * 65536 / 100;
+    packet_loss_level = n * 0xffff / 100;
     coap_log_debug("packet loss level set to %d%%\n", n);
   } else {
     if (n <= 0)

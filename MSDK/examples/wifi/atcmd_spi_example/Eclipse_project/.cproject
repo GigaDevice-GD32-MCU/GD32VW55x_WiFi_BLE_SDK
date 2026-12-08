@@ -131,11 +131,11 @@
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\rtos\FreeRTOS\Source\include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\rtos\FreeRTOS\Source\portable\riscv32&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\rtos\FreeRTOS\config&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip-2.2.0\src\include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip-2.2.0\src\include\compat\posix&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip-2.2.0\src\include\lwip&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip-2.2.0\src\include\lwip\apps&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip-2.2.0\port&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip\src\include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip\src\include\compat\posix&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip\src\include\lwip&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip\src\include\lwip\apps&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\lwip\lwip\port&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\..\ROM-EXPORT\bootloader&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\..\ROM-EXPORT\halcomm&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\..\..\..\..\..\ROM-EXPORT\symbol&quot;"/>

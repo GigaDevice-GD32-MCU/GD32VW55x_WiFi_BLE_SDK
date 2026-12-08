@@ -1,7 +1,7 @@
 /*
  * WPA Supplicant - Scanning
  * Copyright (c) 2003-2014, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -47,6 +47,10 @@ int wpa_supplicant_delayed_sched_scan(struct wpa_supplicant *wpa_s,
 int wpa_supplicant_req_sched_scan(struct wpa_supplicant *wpa_s);
 void wpa_supplicant_cancel_delayed_sched_scan(struct wpa_supplicant *wpa_s);
 void wpa_supplicant_cancel_sched_scan(struct wpa_supplicant *wpa_s);
+int wpas_start_pno(struct wpa_supplicant *wpa_s);
+int wpas_stop_pno(struct wpa_supplicant *wpa_s);
+void wpas_scan_reset_sched_scan(struct wpa_supplicant *wpa_s);
+void wpas_scan_restart_sched_scan(struct wpa_supplicant *wpa_s);
 /* GD modify */
 #else /* CONFIG_NO_PNO_OR_SCHE_SCAN */
 static inline int wpa_supplicant_delayed_sched_scan(struct wpa_supplicant *wpa_s,
@@ -62,6 +66,20 @@ static inline void wpa_supplicant_cancel_delayed_sched_scan(struct wpa_supplican
 {
 }
 static inline void wpa_supplicant_cancel_sched_scan(struct wpa_supplicant *wpa_s)
+{
+}
+static inline int wpas_start_pno(struct wpa_supplicant *wpa_s)
+{
+	return 0;
+}
+static inline int wpas_stop_pno(struct wpa_supplicant *wpa_s)
+{
+	return 0;
+}
+static inline void wpas_scan_reset_sched_scan(struct wpa_supplicant *wpa_s)
+{
+}
+static inline void wpas_scan_restart_sched_scan(struct wpa_supplicant *wpa_s)
 {
 }
 #endif /* CONFIG_NO_PNO_OR_SCHE_SCAN */
@@ -96,11 +114,8 @@ int wpas_scan_scheduled(struct wpa_supplicant *wpa_s);
 struct wpa_driver_scan_params *
 wpa_scan_clone_params(const struct wpa_driver_scan_params *src);
 void wpa_scan_free_params(struct wpa_driver_scan_params *params);
-int wpas_start_pno(struct wpa_supplicant *wpa_s);
-int wpas_stop_pno(struct wpa_supplicant *wpa_s);
-void wpas_scan_reset_sched_scan(struct wpa_supplicant *wpa_s);
-void wpas_scan_restart_sched_scan(struct wpa_supplicant *wpa_s);
 
+#ifndef CONFIG_NO_RAND_ADDR /* GD modify */
 void wpas_mac_addr_rand_scan_clear(struct wpa_supplicant *wpa_s,
 				   unsigned int type);
 int wpas_mac_addr_rand_scan_set(struct wpa_supplicant *wpa_s,
@@ -108,6 +123,23 @@ int wpas_mac_addr_rand_scan_set(struct wpa_supplicant *wpa_s,
 				const u8 *mask);
 int wpas_mac_addr_rand_scan_get_mask(struct wpa_supplicant *wpa_s,
 				     unsigned int type, u8 *mask);
+#else /* CONFIG_NO_RAND_ADDR */
+static inline void wpas_mac_addr_rand_scan_clear(struct wpa_supplicant *wpa_s,
+						 unsigned int type)
+{
+}
+static inline int wpas_mac_addr_rand_scan_set(struct wpa_supplicant *wpa_s,
+					      unsigned int type, const u8 *addr,
+					      const u8 *mask)
+{
+	return -1;
+}
+static inline int wpas_mac_addr_rand_scan_get_mask(struct wpa_supplicant *wpa_s,
+						   unsigned int type, u8 *mask)
+{
+	return -1;
+}
+#endif /* CONFIG_NO_RAND_ADDR */
 int wpas_abort_ongoing_scan(struct wpa_supplicant *wpa_s);
 void scan_snr(struct wpa_scan_res *res);
 void scan_est_throughput(struct wpa_supplicant *wpa_s,
@@ -125,5 +157,8 @@ int wpas_channel_width_rssi_bump(const u8 *ies, size_t ies_len,
 				 enum chan_width cw);
 int wpas_adjust_snr_by_chanwidth(const u8 *ies, size_t ies_len,
 				 enum chan_width max_cw, int snr);
+void wpa_add_owe_scan_ssid(struct wpa_supplicant *wpa_s,
+			   struct wpa_driver_scan_params *params,
+			   const struct wpa_ssid *ssid, size_t max_ssids);
 
 #endif /* SCAN_H */

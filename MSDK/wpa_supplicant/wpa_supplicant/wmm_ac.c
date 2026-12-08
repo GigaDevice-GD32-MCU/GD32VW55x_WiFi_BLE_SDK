@@ -18,6 +18,8 @@
 #include "driver_i.h"
 #include "wmm_ac.h"
 
+#ifndef CONFIG_NO_WMM_AC /* GD modify */
+
 static void wmm_ac_addts_req_timeout(void *eloop_ctx, void *timeout_ctx);
 
 static const enum wmm_ac up_to_ac[8] = {
@@ -985,3 +987,5 @@ int wmm_ac_restore_tspecs(struct wpa_supplicant *wpa_s)
 
 	return 0;
 }
+
+#endif /* CONFIG_NO_WMM_AC */ /* GD modify */

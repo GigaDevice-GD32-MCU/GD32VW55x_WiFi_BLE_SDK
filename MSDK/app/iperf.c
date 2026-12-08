@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -390,19 +390,23 @@ void iperf_print_interv_stats(struct net_iperf_stream *stream)
     interval_stats.bytes = report->stats.bytes - report->last_stats.bytes;
     if (settings->flags.is_udp && settings->flags.is_server)
     {
-        interval_stats.nb_datagrams = report->stats.nb_datagrams -
-                                      report->last_stats.nb_datagrams;
+        // Total is the packet ID range like iperf2, last_stats.nb_datagrams holds the last packet ID
+        interval_stats.nb_datagrams = report->packet_id - report->last_stats.nb_datagrams;
         interval_stats.nb_error = report->stats.nb_error - report->last_stats.nb_error;
         interval_stats.nb_out_of_orded = report->stats.nb_out_of_orded -
                                          report->last_stats.nb_out_of_orded;
         if (interval_stats.nb_error > interval_stats.nb_out_of_orded)
             interval_stats.nb_error -= interval_stats.nb_out_of_orded;
+        else
+            interval_stats.nb_error = 0;
         interval_stats.jitter_us = report->stats.jitter_us;
     }
     iperf_print_stats(stream, &report->last_interval, &report->packet_time,
                             &interval_stats);
 
     report->last_stats = report->stats;
+    if (settings->flags.is_udp && settings->flags.is_server)
+        report->last_stats.nb_datagrams = report->packet_id;
     report->last_interval = report->packet_time;
     iperf_timeradd(&report->interval_target, &settings->interval,
                    &report->interval_target);
@@ -458,7 +462,7 @@ void iperf_print_stats(const struct net_iperf_stream *stream,
         float lost_percent;
         uint32_t lost_percent_int, lost_percent_dec;
 
-        lost_percent = (100 * stats->nb_error) / (float)stats->nb_datagrams;
+        lost_percent = stats->nb_datagrams ? (100 * stats->nb_error) / (float)stats->nb_datagrams : 0;
         lost_percent += (float)0.05;
         lost_percent_int = (uint32_t)lost_percent;
         lost_percent_dec = (uint32_t)(lost_percent * 10 - lost_percent_int * 10);
@@ -786,3 +790,51 @@ Usage:
 }
 /// @}
 #endif /* CONFIG_IPERF_TEST */
+
+#ifdef CONFIG_IPERF3_TEST
+extern int iperf3_main(int argc, char **argv);
+extern unsigned char iperf_terminate;
+void cmd_iperf3(int argc, char **argv)
+{
+    if (argc >= 2) {
+        if (strcmp(argv[1], "-s") == 0) {
+            app_print("\r\nIperf3: start iperf3 server!\r\n");
+        } else if (strcmp(argv[1], "-c") == 0) {
+            app_print("\r\nIperf3: start iperf3 client!\r\n");
+        } else if (strcmp(argv[1], "-h") == 0) {
+            goto Usage;
+        } else if (strcmp(argv[1], "stop") == 0) {
+            iperf_terminate = 1;
+            return;
+        } else {
+            goto Exit;
+        }
+    } else {
+        goto Exit;
+    }
+
+    iperf3_main(argc, argv);
+
+    return;
+Exit:
+    app_print("\r\nIperf3: command format error!\r\n");
+Usage:
+    app_print("\rUsage:\r\n");
+    app_print("    iperf3 <-s|-c hostip|stop|-h> [options]\r\n");
+    app_print("\rServer or Client:\r\n");
+    app_print("    -i #         seconds between periodic bandwidth reports\r\n");
+    app_print("    -p #         server port to listen on/connect to\r\n");
+    app_print("\rServer specific:\r\n");
+    app_print("    -s           run in server mode\r\n");
+    app_print("\rClient specific:\r\n");
+    app_print("    -c <host>    run in client mode, connecting to <host>\r\n");
+    app_print("    -u           use UDP rather than TCP\r\n");
+    app_print("    -b #[KMG][/#] target bandwidth in bits/sec (0 for unlimited)\r\n");
+    app_print("                 (default 1 Mbit/sec for UDP, unlimited for TCP)\r\n");
+    app_print("                 (optional slash and packet count for burst mode)\r\n");
+    app_print("    -t #         time in seconds to transmit for (default 10 secs)\r\n");
+    app_print("    -l #[KMG]    length of buffer to read or write\r\n");
+    app_print("    -S #         set the IP 'type of service'\r\n");
+}
+
+#endif /* CONFIG_IPERF3_TEST */

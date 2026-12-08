@@ -1,7 +1,7 @@
 # CMakeLists.txt for libcoap
 #
 # Copyright (C) 2020 Carlos Gomes Martinho <carlos.gomes_martinho@siemens.com>
-# Copyright (C) 2020-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+# Copyright (C) 2020-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
@@ -16,7 +16,7 @@ project(
   LANGUAGES CXX C)
 
 set(LIBCOAP_API_VERSION 3)
-set(LIBCOAP_ABI_VERSION 3.2.0)
+set(LIBCOAP_ABI_VERSION 3.2.2)
 
 set(COAP_LIBRARY_NAME "coap-${LIBCOAP_API_VERSION}")
 
@@ -55,7 +55,8 @@ add_compile_options(
 if(MINGW)
 add_compile_options(
   $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wno-format>
-  $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wno-format-security>)
+  $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wno-format-security>
+  $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>:-Wno-c23-extensions>)
 endif()
 
 if(${WARNING_TO_ERROR})
@@ -71,6 +72,17 @@ if(CMAKE_GENERATOR MATCHES "Visual Studio")
   endif()
 endif()
 
+if(ENABLE_SANITIZER)
+  if(MSVC)
+    add_compile_options(/fsanitize=address,undefined)
+    add_link_options(/fsanitize=address,undefined)
+  else()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fsanitize-address-use-after-scope)
+    add_link_options(-fsanitize=address,undefined)
+  endif()
+  message(STATUS "AddressSanitizer (ASan) and UndefinedBehaviorSanitizer (UBSan) enabled")
+endif()
+
 #
 # The libcoap library
 #
@@ -78,7 +90,9 @@ endif()
 add_library(${COAP_LIBRARY_NAME})
 set_property(TARGET ${COAP_LIBRARY_NAME} PROPERTY C_STANDARD 99)
 if(${CMAKE_VERSION} VERSION_GREATER "3.20.0")
-  cmake_policy(SET CMP0115 OLD) # Supresses libcoap configuration warning
+  if(${CMAKE_VERSION} VERSION_LESS "3.28.0")
+    cmake_policy(SET CMP0115 OLD) # Supresses libcoap configuration warning
+  endif()
 endif()
 
 set_target_properties(${COAP_LIBRARY_NAME} PROPERTIES SOVERSION ${LIBCOAP_API_VERSION})
@@ -197,6 +211,10 @@ option(
 option(
   WARNING_TO_ERROR
   "force all compiler warnings to be errors"
+  OFF)
+option(
+  ENABLE_SANITIZER
+  "enable AddressSanitizer (ASan) and UndefinedBehaviorSanitizer (UBSan)"
   OFF)
 set(MAX_LOGGING_LEVEL
     "8"
@@ -684,6 +702,7 @@ message(STATUS "ENABLE_THREAD_SAFE:..............${ENABLE_THREAD_SAFE}")
 message(STATUS "ENABLE_THREAD_RECURSIVE_CHECK....${ENABLE_THREAD_RECURSIVE_LOCK_CHECK}")
 message(STATUS "ENABLE_DOCS:.....................${ENABLE_DOCS}")
 message(STATUS "ENABLE_EXAMPLES:.................${ENABLE_EXAMPLES}")
+message(STATUS "ENABLE_SANITIZER:................${ENABLE_SANITIZER}")
 message(STATUS "DTLS_BACKEND:....................${DTLS_BACKEND}")
 message(STATUS "WITH_GNUTLS:.....................${WITH_GNUTLS}")
 message(STATUS "WITH_TINYDTLS:...................${WITH_TINYDTLS}")

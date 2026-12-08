@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -118,11 +118,14 @@ enum at_local_event_id
     AT_LOCAL_MAX_EVENT_IDX
 };
 
+/* free_after_send: 1 - send_data_addr is a heap buffer freed by cip_recv_task;
+ *                  0 - buffer is owned by sender (e.g. passthrough buffer), not freed. */
 struct at_local_tcp_send {
     uint16_t event_id;
     int16_t sock_fd;
     uint32_t send_data_addr;
     uint32_t send_data_len;
+    uint8_t free_after_send;
 };
 
 struct at_local_udp_send {
@@ -132,6 +135,7 @@ struct at_local_udp_send {
     uint32_t send_data_len;
     struct sockaddr_in to;
     socklen_t tolen;
+    uint8_t free_after_send;
 };
 
 void cip_info_init(void);

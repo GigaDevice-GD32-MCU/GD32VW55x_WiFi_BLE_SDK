@@ -1,6 +1,6 @@
 
 cmake_minimum_required(VERSION 3.15)
-set(TARGET_EXE MBL)
+set(TARGET_EXE mbl)
 set(TARGET_PROJECT_DIR ${PROJECT_SOURCE_DIR}/MBL/project)
 
 add_definitions(
@@ -63,7 +63,7 @@ target_link_directories(${TARGET_EXE}
 
 target_link_libraries(${TARGET_EXE}
     PRIVATE
-        mbl
+        ${CMAKE_CURRENT_SOURCE_DIR}/../lib/libmbl.a
 )
 
 target_link_options(${TARGET_EXE}
@@ -72,6 +72,7 @@ target_link_options(${TARGET_EXE}
     -Wl,-Map=${TARGET_PROJECT_DIR}/cmake/bin/${TARGET_EXE}.map
 )
 
+# post build command using batch or shell script
 if(${CMAKE_HOST_WIN32})
     add_custom_command(TARGET ${TARGET_EXE} POST_BUILD
         COMMAND ${TARGET_PROJECT_DIR}/mbl_afterbuild.bat ${CROSS_COMPILE}- ${PROJECT_SOURCE_DIR} ECDSA256 CERT ${OPENOCD_DIR} 00ffeeddccbbaa998877665544332211
@@ -86,3 +87,10 @@ elseif(${CMAKE_HOST_UNIX})
 else()
     message( FATAL_ERROR "only support Windows platform or Linux platform")
 endif()
+
+# post build command using python script, for cross platform
+# add_custom_command(TARGET ${TARGET_EXE} POST_BUILD
+#     COMMAND ${Python3_EXECUTABLE} ${TARGET_PROJECT_DIR}/mbl_afterbuild.py ${CROSS_COMPILE}- ${PROJECT_SOURCE_DIR} ECDSA256 CERT ${OPENOCD_DIR} 00ffeeddccbbaa998877665544332211
+#     WORKING_DIRECTORY "${TARGET_PROJECT_DIR}/cmake/bin"
+#     COMMENT "Building ${TARGET_EXE}"
+# )

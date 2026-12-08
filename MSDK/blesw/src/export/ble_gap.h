@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -1295,6 +1295,7 @@ typedef struct
     uint8_t     level;          /*!< Pairing level information, @ref ble_gap_pairing_level_t */
     bool        ltk_present;    /*!< LTK exchanged during pairing */
     bool        sc;             /*!< If this is a secure connection pairing */
+    bool        encrypted;      /*!< If this connection is encrypted */
 } ble_gap_pairing_success_info_t;
 
 /* Information of pairing fail */
@@ -1449,7 +1450,7 @@ typedef struct
 {
     uint8_t     conn_idx;       /*!< Connection index.*/
     uint8_t     curr_path_loss; /*!< Current path loss value in dB.*/
-    uint8_t     zone_entered;   /*!< Zone entered， @ref ble_gap_path_loss_zone_t */
+    uint8_t     zone_entered;   /*!< Zone entered, @ref ble_gap_path_loss_zone_t */
 } ble_gap_path_loss_threshold_info_t;
 
 /* Response of register ISO interface */

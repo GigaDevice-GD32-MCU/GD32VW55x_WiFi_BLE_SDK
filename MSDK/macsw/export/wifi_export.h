@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -175,6 +175,15 @@ uint8_t coex_get_wlan_pti(enum wlan_pti_frame_type frame_type);
 void macif_set_user_vendor_oui(uint8_t *vendor_id);
 void macif_get_user_vendor_oui(uint8_t *vendor_id);
 #endif
+
+/**
+ ****************************************************************************************
+ * @brief Set or get the WiFi signaling test enable status.
+ * @note Set to 1 by the application when built with CONFIG_SIGNALING_TEST_SUPPORT
+ ****************************************************************************************
+ */
+void macif_set_wifi_signaling_test(uint8_t en);
+uint8_t macif_get_wifi_signaling_test(void);
 
 extern bool wifi_in_doze(void);
 extern void wifi_wakeup_isr(void);

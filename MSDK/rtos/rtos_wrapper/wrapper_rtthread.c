@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -894,7 +894,8 @@ int32_t sys_sema_init_ext(os_sema_t *sema, int max_count, int init_count)
 
     if (rt_sem_control(*sema, RT_IPC_CMD_SET_VLIMIT, (void *)max_count) != RT_EOK) {
         dbg_print(ERR, "sys_sema_init_ext, max_count set failed\r\n");
-        rt_sem_delete(sema);
+        rt_sem_delete(*sema);
+        *sema = NULL;
         return OS_ERROR;
     }
 
@@ -1689,6 +1690,7 @@ void sys_os_init(void)
     rt_system_lps_init();
 #endif
     rt_thread_idle_init();
+    rt_thread_defunct_init();
     rt_show_version();
 }
 
@@ -1780,11 +1782,56 @@ void sys_remove_heap_region(uint32_t ucStartAddress, uint32_t xSizeInBytes)
 #endif
 }
 
+#ifdef RT_USING_MEMHEAP
+/* private definitions of rt-thread/src/memheap.c */
+#define RT_MEMHEAP_MAGIC        0x1ea01ea0
+#define RT_MEMHEAP_MASK         0xFFFFFFFE
+#define MEMITEM_SIZE(item)      ((rt_uintptr_t)(item)->next - (rt_uintptr_t)(item) - RT_MEMHEAP_SIZE)
+
+static void _rtt_memheap_dump(void)
+{
+    struct rt_object_information *info;
+    struct rt_list_node *list;
+    struct rt_list_node *node;
+    struct rt_memheap *mh;
+    struct rt_memheap_item *header_ptr;
+    long block_size;
+    uint32_t index = 0;
+
+    info = rt_object_get_information(RT_Object_Class_MemHeap);
+    list = &info->object_list;
+    for (node = list->next; node != list; node = node->next) {
+        mh = (struct rt_memheap *)rt_list_entry(node, struct rt_object, list);
+
+        for (header_ptr = mh->free_list->next_free; header_ptr != mh->free_list;
+             header_ptr = header_ptr->next_free, index++) {
+            if ((header_ptr->magic & RT_MEMHEAP_MASK) != RT_MEMHEAP_MAGIC) {
+                rt_kprintf("[0x%p - incorrect magic: 0x%08x\n", header_ptr, header_ptr->magic);
+                break;
+            }
+
+            block_size = MEMITEM_SIZE(header_ptr);
+            if (block_size < 0)
+                break;
+
+            rt_kprintf("[%d]=0x%08x, %d\r\n", index, header_ptr, block_size);
+#ifdef RT_USING_MEMTRACE
+            rt_kprintf("] %c%c%c%c\n",
+                header_ptr->owner_thread_name[0],
+                header_ptr->owner_thread_name[1],
+                header_ptr->owner_thread_name[2],
+                header_ptr->owner_thread_name[3]);
+#endif /* RT_USING_MEMTRACE */
+        }
+    }
+}
+#endif /* RT_USING_MEMHEAP */
+
 void dump_mem_block_list(void)
 {
-#ifdef RT_USING_HEAP
-    rt_memheap_dump();
-#endif /* RT_USING_HEAP */
+#if defined(RT_USING_HEAP) && defined(RT_USING_MEMHEAP)
+    _rtt_memheap_dump();
+#endif
 }
 
 /*!
@@ -1827,7 +1874,17 @@ int32_t sys_current_task_stack_depth(unsigned long cur_sp)
 */
 void sys_priority_set(void *task, os_prio_t priority)
 {
-    if (rt_thread_control((os_task_t)task, RT_THREAD_CTRL_CHANGE_PRIORITY, (void *)&priority))
+    rt_thread_t thread = (task == NULL) ? rt_thread_self() : (rt_thread_t)task;
+    rt_uint8_t rtt_prio;
+
+    if (priority >= OS_TASK_PRIO_MAX) {
+        dbg_print(ERR, "sys_priority_set, invalid priority %u\r\n", (unsigned int)priority);
+        return;
+    }
+
+    /* same mapping as sys_task_create(): larger os priority is more urgent */
+    rtt_prio = (rt_uint8_t)(OS_TASK_PRIO_MAX - 1 - priority);
+    if (rt_thread_control(thread, RT_THREAD_CTRL_CHANGE_PRIORITY, (void *)&rtt_prio))
         dbg_print(ERR, "sys_priority_set, failed\r\n");
 }
 
@@ -1839,7 +1896,9 @@ void sys_priority_set(void *task, os_prio_t priority)
 */
 os_prio_t sys_priority_get(void *task)
 {
-    return rt_sched_thread_get_curr_prio((os_task_t *)&task);
+    rt_thread_t thread = (task == NULL) ? rt_thread_self() : (rt_thread_t)task;
+
+    return OS_TASK_PRIO_MAX - 1 - rt_sched_thread_get_curr_prio(thread);
 }
 
 /*!

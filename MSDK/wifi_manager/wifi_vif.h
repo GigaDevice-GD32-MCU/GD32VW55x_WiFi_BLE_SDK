@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -49,12 +49,13 @@ OF SUCH DAMAGE.
 #endif
 
 /*============================ MACROS ========================================*/
-#define WIFI_SSID_MAX_LEN       32
-#define WIFI_ALEN               6
-#define WIFI_HOSTNAME_MAX_LEN   32
+#define WIFI_SSID_MAX_LEN           32
+#define WIFI_ALEN                   6
+#define WIFI_HOSTNAME_MAX_LEN       32
 
-#define WPAS_MIN_PASSPHRASE_LEN 8
-#define WPAS_MAX_PASSPHRASE_LEN 63
+#define WPAS_MIN_PASSPHRASE_LEN     8
+#define WPAS_MAX_PASSPHRASE_LEN     63
+#define WPAS_HEX_PASSPHRASE_LEN     64
 #define WPAS_WEP40_ASCII_LEN        5
 #define WPAS_WEP40_HEX_LEN          10
 #define WPAS_WEP104_ASCII_LEN       13
@@ -152,8 +153,9 @@ struct sta_cfg {
     uint32_t akm;       /* bit-field of @ref mac_akm_suite */
     uint32_t g_cipher;  /* bit-field of @ref mac_cipher_suite */
     uint32_t p_cipher;  /* bit-field of @ref mac_cipher_suite */
-    char passphrase[WPA_MAX_PSK_LEN + 1];
+    char passphrase[WPAS_HEX_PASSPHRASE_LEN + 1];
     uint8_t passphrase_len;
+    uint8_t is_pmk;     /* 1: passphrase is pre-shared PMK (from 64-hex), not ASCII password */
 #ifdef CFG_8021x_EAP_TLS
     struct eap_config_t eap_cfg;
 #endif
@@ -167,6 +169,10 @@ struct sta_cfg {
     uint8_t scan_mode; /* 0: fast scan (connect to first found AP), 1: all channel scan (connect to strongest AP) */
     uint8_t scan_mode_user_setted; /* whether scan_mode is set by user */
     uint8_t pci_en; /* PCI certification: 0=allow all encryption (including OPEN/WEP), 1=exclude OPEN/WEP */
+    uint8_t rm_enabled;
+    uint8_t btm_enabled;
+    uint8_t mbo_enabled;
+    uint8_t ft_enabled;
     struct md_ie md;
 };  //24 dwords
 

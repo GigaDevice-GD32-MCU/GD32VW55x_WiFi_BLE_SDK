@@ -1,7 +1,7 @@
 /*
  * Wi-Fi Protected Setup - attribute building
  * Copyright (c) 2008-2016, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.

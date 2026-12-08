@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -80,7 +80,7 @@ enum
 {
     FLAG_SHORT      = (1 << 0),   // short value
     FLAG_LONG       = (1 << 1),   // long value
-    FLAG_SIGNED     = (1 << 2),   // signed value
+    FLAG_LONG_LONG  = (1 << 2),   // long long value
     FLAG_SIGN       = (1 << 3),   // Add a - or + in the front of the field
     FLAG_SIGN_SPACE = (1 << 4),   // Add a space or - in the front of the field
     FLAG_LEFT       = (1 << 5),   // left justify
@@ -97,7 +97,7 @@ static const uint8_t transition_table[S_MAX][C_MAX] =
     {S_COPY, S_COPY,    S_DOT,  S_WIDTH,  S_WIDTH,  S_COPY,  S_SIZE, S_TYPE}, // WIDTH
     {S_COPY, S_COPY,    S_COPY, S_PRECIS, S_PRECIS, S_COPY,  S_SIZE, S_TYPE}, // DOT
     {S_COPY, S_COPY,    S_COPY, S_PRECIS, S_PRECIS, S_COPY,  S_SIZE, S_TYPE}, // PRECIS
-    {S_COPY, S_COPY,    S_COPY, S_COPY,   S_COPY,   S_COPY,  S_COPY, S_TYPE}, // SIZE
+    {S_COPY, S_COPY,    S_COPY, S_COPY,   S_COPY,   S_COPY,  S_SIZE, S_TYPE}, // SIZE
     {S_COPY, S_PERCENT, S_COPY, S_COPY,   S_COPY,   S_COPY,  S_COPY, S_COPY}, // TYPE
 };
 
@@ -230,6 +230,55 @@ static int printi(char **out, int i, int b, int sg, int wdt, int pad_data_format
     return pc + prints (out, s, wdt, pad_data_format, space);
 }
 
+/* the following should be enough for 64 bit int */
+#define PRINT_LL_BUF_LEN 24
+
+static int printll(char **out, long long i, int b, int sg, int wdt, int pad_data_format, int letbase, int *space)
+{
+    char print_buf[PRINT_LL_BUF_LEN];
+    register char *s;
+    register int t, neg = 0, pc = 0;
+    unsigned long long u = (unsigned long long)i;
+
+    if (i == 0) {
+        print_buf[0] = '0';
+        print_buf[1] = '\0';
+        return prints (out, print_buf, wdt, pad_data_format, space);
+    }
+
+    if (sg && b == 10 && i < 0) {
+        neg = 1;
+        u = -u; /* unsigned negation wraps around, yields the absolute value */
+    }
+
+    s = print_buf + PRINT_LL_BUF_LEN-1;
+    *s = '\0';
+
+    while (u) {
+        t = (int)(u % b);
+
+        if( t >= 10 ) {
+            t += letbase - '0' - 10;
+        }
+
+        *--s = t + '0';
+        u /= b;
+    }
+
+    if (neg) {
+        if( wdt && (pad_data_format & PAD_WITH_ZERO) ) {
+            printchar (out, '-', space);
+            ++pc;
+            --wdt;
+        }
+        else {
+            *--s = '-';
+        }
+    }
+
+    return pc + prints (out, s, wdt, pad_data_format, space);
+}
+
 int print(char **out, const char *format, va_list args, int space)
 {
     register int width, pad_data_format;
@@ -268,6 +317,45 @@ int print(char **out, const char *format, va_list args, int space)
             for ( ; *format >= '0' && *format <= '9'; ++format) {
                 width *= 10;
                 width += *format - '0';
+            }
+
+            /* handle the 'l'/'ll' length modifier */
+            if (*format == 'l') {
+                ++format;
+                if (*format == '\0') {
+                    break;
+                }
+                if (*format == 'l') {
+                    /* 64-bit integer: %lld %lli %llu %llx %llX */
+                    ++format;
+                    if (*format == '\0') {
+                        break;
+                    }
+                    if (*format == 'd' || *format == 'i') {
+                        pc += printll(out, va_arg(args, long long), 10, 1, width, pad_data_format, 'a', &space);
+                        continue;
+                    }
+                    if (*format == 'u') {
+                        pc += printll(out, (long long)va_arg(args, unsigned long long), 10, 0, width, pad_data_format, 'a', &space);
+                        continue;
+                    }
+                    if (*format == 'x') {
+                    #ifdef SUPPORT_LOWER_CASE_HEX
+                        pc += printll(out, (long long)va_arg(args, unsigned long long), 16, 0, width, pad_data_format, 'a', &space);
+                    #else
+                        pc += printll(out, (long long)va_arg(args, unsigned long long), 16, 0, width, pad_data_format, 'A', &space);
+                    #endif
+                        continue;
+                    }
+                    if (*format == 'X') {
+                        pc += printll(out, (long long)va_arg(args, unsigned long long), 16, 0, width, pad_data_format, 'A', &space);
+                        continue;
+                    }
+                    /* unsupported specifier after "ll", ignore it */
+                    continue;
+                }
+                /* single 'l': long is 32-bit on this target,
+                   fall through to the normal 32-bit handlers below */
             }
 
             if (*format == 's') {
@@ -313,8 +401,12 @@ int print(char **out, const char *format, va_list args, int space)
             }
 
             if ((*format == 'x')) {
-                pc += printi(out, va_arg(args, int), 16, 0, width, pad_data_format, 'a', &space);
-                continue;
+                #ifdef SUPPORT_LOWER_CASE_HEX
+                    pc += printi(out, va_arg(args, int), 16, 0, width, pad_data_format, 'a', &space);
+                #else
+                    pc += printi(out, va_arg(args, int), 16, 0, width, pad_data_format, 'A', &space);
+                #endif
+                    continue;
             }
 
             if (*format == 'X') {
@@ -796,8 +888,13 @@ uint32_t dbg_vsnprintf_offset(char *buffer, uint32_t size, uint32_t offset,
             switch (c)
             {
             case 'l':
-                // 'l' => long int
-                field_flags |= FLAG_LONG;
+                // 'l' => long int, 'll' => long long int
+                if (field_flags & FLAG_LONG) {
+                    field_flags &= ~FLAG_LONG;
+                    field_flags |= FLAG_LONG_LONG;
+                } else {
+                    field_flags |= FLAG_LONG;
+                }
                 break;
 
                 #ifdef FLAG_SHORT_SUPPORTED
@@ -926,6 +1023,84 @@ uint32_t dbg_vsnprintf_offset(char *buffer, uint32_t size, uint32_t offset,
                 // conversion)
                 fmt_field_ptr = buffer_tmp + sizeof(buffer_tmp);
                 fmt_field_size = 0;
+
+                if (field_flags & FLAG_LONG_LONG) {
+                    uint64_t value_u64 = 0;
+
+                    if (c == 'd') {
+                        int64_t value_s64 = va_arg(args, long long);
+                        value_u64 = (uint64_t)value_s64;
+                        if (value_s64 < 0) {
+                            field_flags |= FLAG_NEGATIVE;
+                            value_u64 = (uint64_t)(0ULL - value_u64);
+                        }
+                    } else {
+                        value_u64 = va_arg(args, unsigned long long);
+                    }
+
+                    switch (c)
+                    {
+                    case 'd':
+                    case 'u':
+                        do {
+                            // go backward
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = ('0' + ((char)(value_u64 % 10ULL)));
+                            value_u64 = value_u64 / 10ULL;
+                            fmt_field_size++;
+                        } while (value_u64 != 0);
+
+                        // Add the sign
+                        if (field_flags & FLAG_NEGATIVE) {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = '-';
+                            fmt_field_size++;
+                        }
+                        else if (field_flags & FLAG_SIGN) {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = '+';
+                            fmt_field_size++;
+                        } else if (field_flags & FLAG_SIGN_SPACE) {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = ' ';
+                            fmt_field_size++;
+                        }
+                        break;
+
+                    case 'x':
+                    #ifdef SUPPORT_LOWER_CASE_HEX
+                        do {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = hex_lower_table[value_u64 & 0XFULL];
+                            value_u64 = value_u64 >> 4;
+                            fmt_field_size++;
+                        } while (value_u64 != 0);
+                        break;
+                    #endif
+
+                    case 'X':
+                        do {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = hex_upper_table[value_u64 & 0XFULL];
+                            value_u64 = value_u64 >> 4;
+                            fmt_field_size++;
+                        } while (value_u64 != 0);
+                        break;
+
+                    case 'b':
+                        do {
+                            fmt_field_ptr--;
+                            *fmt_field_ptr = '0' + ((char)(value_u64 & 0x01ULL));
+                            value_u64 = value_u64 >> 1;
+                            fmt_field_size++;
+                        } while (value_u64 != 0);
+                        break;
+                    default:
+                        break;
+                    }
+
+                    break;
+                }
 
                 // Get the value
                 if (field_flags & FLAG_LONG) {

@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -99,11 +99,12 @@ extern void *wifi_wpa_sta_sae_cache_get(struct wpas_sae *w_sae);
 extern int wifi_wpa_eapol_info_get(int vif_idx, struct eapol_info *info);
 extern char * wifi_wpa_sta_cfg_ssid_get(int vif_idx, uint32_t *ssid_len);
 extern char * wifi_wpa_sta_cfg_passphrase_get(int vif_idx, uint32_t *pwd_len);
+extern uint8_t wifi_wpa_sta_cfg_is_pmk_get(int vif_idx);
 extern uint8_t * wifi_wpa_sta_cfg_bssid_get(int vif_idx);
 extern uint8_t wifi_wpa_sta_cfg_flush_cache_req_get(int vif_idx);
 extern void *wifi_wpa_sta_ft_params_get(struct wpas_eapol *eapol);
 extern void wifi_wpa_sta_ft_params_free(struct wpas_eapol *eapol);
-extern void wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len);
+extern int wifi_wpa_ft_ies_set(int vif_idx, uint8_t *ie, uint32_t ie_len);
 
 extern char * wifi_wpa_ap_cfg_ssid_get(struct wpas_ap *w_ap, uint32_t *ssid_len);
 extern char * wifi_wpa_ap_cfg_passphrase_get(struct wpas_ap *w_ap, uint32_t *pwd_len);
@@ -120,6 +121,10 @@ extern uint32_t wifi_wpa_sta_cfg_akm_get(int vif_idx);
 extern int wifi_wpa_send_connect_fail_event(int vif_idx);
 extern int wifi_wpa_send_rx_mgmt_done_event(int vif_idx, uint8_t *param, uint32_t param_len);
 extern int wifi_wpa_send_disconnect_event(int vif_idx, uint8_t *param, uint32_t param_len);
+extern int wifi_wpa_send_roaming_start_event(int vif_idx);
+extern int wifi_wpa_neighbor_rep_request(int vif_idx);
+extern void wifi_wpa_roam_candidate_set(int vif_idx, const uint8_t *bssid);
+extern int wifi_wpa_roam_candidate_pop(int vif_idx, uint8_t *bssid);
 extern int wifi_wpa_send_client_add_event(int vif_idx, uint8_t *param, uint32_t param_len);
 extern int wifi_wpa_send_client_remove_event(int vif_idx, uint8_t *param, uint32_t param_len);
 extern int wifi_wpa_send_eap_success_event(int vif_idx);

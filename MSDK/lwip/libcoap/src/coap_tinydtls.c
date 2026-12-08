@@ -2,7 +2,7 @@
  * coap_tinydtls.c -- Datagram Transport Layer Support for libcoap with tinydtls
  *
  * Copyright (C) 2016-2020 Olaf Bergmann <bergmann@tzi.org>
- * Copyright (C) 2020-2024 Jon Shallow <supjps-libcoap@jpshallow.com>
+ * Copyright (C) 2020-2025 Jon Shallow <supjps-libcoap@jpshallow.com>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -195,6 +195,10 @@ coap_dtls_shutdown(void) {
   coap_dtls_set_log_level(COAP_LOG_EMERG);
 }
 
+void
+coap_dtls_thread_shutdown(void) {
+}
+
 void *
 coap_dtls_get_tls(const coap_session_t *c_session,
                   coap_tls_library_t *tls_lib) {
@@ -298,6 +302,13 @@ get_session_addr(const session_t *s, coap_address_t *a) {
   } else if (s->addr.sa.sa_family == AF_INET) {
     a->size = (socklen_t)sizeof(a->addr.sin);
     a->addr.sin = s->addr.sin;
+#if COAP_AF_UNIX_SUPPORT
+  } else if (s->addr.sa.sa_family == AF_UNIX) {
+    /* a->addr.cun does not exist */
+    a->size = s->size;
+    a->addr.sin6 = s->addr.sin6;
+#endif /* COAP_AF_UNIX_SUPPORT */
+
   } else {
     a->size = (socklen_t)s->size;
     a->addr.sa = s->addr.sa;
@@ -350,6 +361,12 @@ put_session_addr(const coap_address_t *a, session_t *s) {
   } else if (a->addr.sa.sa_family == AF_INET) {
     s->size = (socklen_t)sizeof(s->addr.sin);
     s->addr.sin = a->addr.sin;
+#if COAP_AF_UNIX_SUPPORT
+  } else if (a->addr.sa.sa_family == AF_UNIX) {
+    /* s->addr.cun does not exist */
+    s->size = a->size;
+    s->addr.sin6 = a->addr.sin6;
+#endif /* COAP_AF_UNIX_SUPPORT */
   } else {
     s->size = (socklen_t)a->size;
     s->addr.sa = a->addr.sa;
@@ -802,7 +819,8 @@ coap_dtls_new_client_session(coap_session_t *session) {
   dtls_peer_t *peer;
   coap_tiny_context_t *t_context = (coap_tiny_context_t *)session->context->dtls_context;
   dtls_context_t *dtls_context = t_context ? t_context->dtls_context : NULL;
-  session_t *dtls_session = dtls_context ? coap_dtls_new_session(session) : NULL;
+  int is_af_unix = coap_is_af_unix(&session->addr_info.remote);
+  session_t *dtls_session = dtls_context ? !is_af_unix ? coap_dtls_new_session(session) : NULL : NULL;
 
   if (!dtls_session)
     return NULL;
@@ -878,9 +896,7 @@ coap_dtls_send(coap_session_t *session,
     coap_log_warn("coap_dtls_send: cannot send PDU\n");
 
   if (coap_event_dtls >= 0) {
-    /* COAP_EVENT_DTLS_CLOSED event reported in coap_session_disconnected_lkd() */
-    if (coap_event_dtls != COAP_EVENT_DTLS_CLOSED)
-      coap_handle_event_lkd(session->context, coap_event_dtls, session);
+    coap_handle_event_lkd(session->context, coap_event_dtls, session);
     if (coap_event_dtls == COAP_EVENT_DTLS_CONNECTED) {
 #if (DTLS_MAX_CID_LENGTH > 0)
       if (session->type == COAP_SESSION_TYPE_CLIENT) {
@@ -897,7 +913,7 @@ coap_dtls_send(coap_session_t *session,
 #endif /* DTLS_MAX_CID_LENGTH > 0 */
       coap_session_connected(session);
     } else if (coap_event_dtls == COAP_EVENT_DTLS_CLOSED || coap_event_dtls == COAP_EVENT_DTLS_ERROR) {
-      coap_session_disconnected_lkd(session, COAP_NACK_TLS_FAILED);
+      res = -1;
     }
   }
 
@@ -961,9 +977,7 @@ coap_dtls_receive(coap_session_t *session,
   }
 
   if (coap_event_dtls >= 0) {
-    /* COAP_EVENT_DTLS_CLOSED event reported in coap_session_disconnected_lkd() */
-    if (coap_event_dtls != COAP_EVENT_DTLS_CLOSED)
-      coap_handle_event_lkd(session->context, coap_event_dtls, session);
+    coap_handle_event_lkd(session->context, coap_event_dtls, session);
     if (coap_event_dtls == COAP_EVENT_DTLS_CONNECTED) {
       coap_session_connected(session);
 #if (DTLS_MAX_CID_LENGTH > 0)

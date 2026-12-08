@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -827,8 +827,6 @@ static void qspi_flash_various_erase(uint32_t offset, uint32_t erase_cmd, uint32
 */
 static void qspi_flash_program(uint32_t offset, uint8_t *data, int len)
 {
-    uint16_t num_of_page = 0, num_of_single = 0, addr = 0, count = 0, temp = 0;
-
     /* QSPI write enable */
     qspi_write_enable();
     /* configure read polling mode to wait for write enabling */

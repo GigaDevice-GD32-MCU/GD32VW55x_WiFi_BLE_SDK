@@ -1,7 +1,7 @@
 /*
  * coap_config.h -- LwIP configuration for libcoap
  *
- * Copyright (C) 2021-2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2021-2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -82,7 +82,7 @@
 
 #ifndef PACKAGE_STRING
 /* Define to the full name and version of this package. */
-#define PACKAGE_STRING "libcoap 4.3.5"
+#define PACKAGE_STRING "libcoap 4.3.5b"
 #endif /* PACKAGE_STRING */
 
 #ifndef PACKAGE_TARNAME
@@ -97,7 +97,7 @@
 
 #ifndef PACKAGE_VERSION
 /* Define to the version of this package. */
-#define PACKAGE_VERSION "4.3.5"
+#define PACKAGE_VERSION "4.3.5b"
 #endif /* PACKAGE_VERSION */
 
 #ifndef assert

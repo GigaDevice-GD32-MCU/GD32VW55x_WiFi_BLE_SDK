@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
-  Copyright (c) 2023, GigaDevice Semiconductor Inc.
+  Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal

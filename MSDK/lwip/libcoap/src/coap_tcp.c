@@ -1,7 +1,7 @@
 /*
  * coap_tcp.c -- TCP functions for libcoap
  *
- * Copyright (C) 2019-2024 Olaf Bergmann <bergmann@tzi.org> and others
+ * Copyright (C) 2019-2025 Olaf Bergmann <bergmann@tzi.org> and others
  *
  * SPDX-License-Identifier: BSD-2-Clause
  *
@@ -305,8 +305,14 @@ coap_socket_accept_tcp(coap_socket_t *server,
   new_client->fd = accept(server->fd, &remote_addr->addr.sa,
                           &remote_addr->size);
   if (new_client->fd == COAP_INVALID_SOCKET) {
-    coap_log_warn("coap_socket_accept_tcp: accept: %s\n",
-                  coap_socket_strerror());
+    if (errno != EAGAIN
+#if EAGAIN != EWOULDBLOCK
+        && errno != EWOULDBLOCK
+#endif
+       ) {
+      coap_log_warn("coap_socket_accept_tcp: accept: %s\n",
+                    coap_socket_strerror());
+    }
     return 0;
   }
 

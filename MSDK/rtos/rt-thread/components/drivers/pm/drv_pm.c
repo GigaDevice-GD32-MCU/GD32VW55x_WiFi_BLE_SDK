@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2024, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -79,6 +79,9 @@ TickType_t xMaximumPossibleSuppressedTicks = 0;
  * power functionality only.
  */
 static TickType_t ulStoppedTimerCompensation = 0;
+
+/* reload value programmed by pm_timer_start(), checked again in pm_timer_get_tick() */
+static uint32_t ulTicklessReloadValue = 0;
 
 uint16_t sleep_time;
 uint16_t sleep_flag;
@@ -181,6 +184,8 @@ static void pm_timer_start(struct rt_pm *pm, rt_uint32_t timeout_tick)
 
         // xTickCountBeforeSleep = xTaskGetTickCount();
 
+        ulTicklessReloadValue = ulReloadValue;
+
         /* Set the new reload value. */
         SysTick_Reload(ulReloadValue);
 
@@ -217,7 +222,8 @@ static void pm_timer_stop(struct rt_pm *pm)
 
 static rt_tick_t pm_timer_get_tick(struct rt_pm *pm)
 {
-    uint32_t ulReloadValue, ulCompleteTickPeriods, ulCompletedSysTickDecrements;
+    uint32_t ulCompleteTickPeriods, ulCompletedSysTickDecrements;
+    rt_tick_t deep_sleep_ticks = 0;
 
         // The GCC compiler may optimize the follow variables
     volatile uint64_t passed_time;
@@ -264,7 +270,7 @@ static rt_tick_t pm_timer_get_tick(struct rt_pm *pm)
 
         //dbg_print(INFO, "wakeup: sleep time = %d passed_time = %d\r\n", sleep_time, passed_time);
 
-        rt_tick_set(rt_tick_get() + passed_time * portTICK_PERIOD_MS);
+        deep_sleep_ticks = passed_time / portTICK_PERIOD_MS;
 
         cpu_sleep_ms += passed_time;
     }
@@ -309,7 +315,7 @@ static rt_tick_t pm_timer_get_tick(struct rt_pm *pm)
     /* Determine if SysTimer Interrupt is not yet happened,
     (in which case an interrupt other than the SysTick
     must have brought the system out of sleep mode). */
-    if (SysTimer_GetLoadValue() >= (XLastLoadValue + ulReloadValue)) {
+    if (SysTimer_GetLoadValue() >= (XLastLoadValue + ulTicklessReloadValue)) {
         /* As the pending tick will be processed as soon as this
         function exits, the tick value maintained by the tick is stepped
         forward by one less than the time spent waiting. */
@@ -340,15 +346,13 @@ static rt_tick_t pm_timer_get_tick(struct rt_pm *pm)
 
     //printf("End TickLess %d\n", (uint32_t)ulCompleteTickPeriods);
 
-    /* Restart SysTick */
-    rt_tick_set(rt_tick_get() + ulCompleteTickPeriods);
-
     /* Exit with interrupts enabled. */
     ECLIC_EnableIRQ(CLIC_INT_TMR);
     systick_lock_acquire();
     __enable_irq();
 
-    return ulCompleteTickPeriods;
+    /* the caller (pm.c) adds the returned ticks to the kernel tick */
+    return deep_sleep_ticks + ulCompleteTickPeriods;
 
 }
 

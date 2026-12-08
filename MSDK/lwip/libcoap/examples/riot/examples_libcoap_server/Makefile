@@ -1,11 +1,11 @@
 # name of your application
-APPLICATION = libcoap-server
+APPLICATION = libcoap_server
 
 # If no BOARD is found in the environment, use this default:
 BOARD ?= native
 
 # This has to be the absolute path to the RIOT base directory:
-RIOTBASE ?= $(CURDIR)/../..
+RIOTBASE ?= $(CURDIR)/../../../..
 
 # Include packages that pull up and auto-init the link layer.
 # NOTE: 6LoWPAN will be included if IEEE802.15.4 devices are present
@@ -24,7 +24,7 @@ USEMODULE += auto_init_gnrc_rpl
 
 # Additional networking modules that can be dropped if not needed
 USEMODULE += gnrc_icmpv6_echo
-USEMODULE += shell_cmd_gnrc_udp
+# USEMODULE += shell_cmd_gnrc_udp
 
 # Specify the mandatory networking modules for IPv6 and UDP
 USEMODULE += gnrc_ipv6_default

@@ -1,7 +1,7 @@
 /*
  * wpa_supplicant / WPS integration
  * Copyright (c) 2008-2014, Jouni Malinen <j@w1.fi>
- * Copyright (c) 2025, GigaDevice Semiconductor Inc.
+ * Copyright (c) 2026, GigaDevice Semiconductor Inc.
  *
  * This software may be distributed under the terms of the BSD license.
  * See README for more details.
@@ -150,7 +150,7 @@ int wpas_wps_eapol_cb(struct wpa_supplicant *wpa_s)
 
 		wpa_printf(MSG_DEBUG, "WPS: Checking whether fast association "
 			   "without a new scan can be used");
-		bss = wpa_supplicant_pick_network(wpa_s, &ssid);
+		bss = wpa_supplicant_pick_network(wpa_s, &ssid, true);
 		if (bss) {
 			struct wpabuf *wps;
 			struct wps_parse_attr attr;
@@ -228,7 +228,7 @@ static void wpas_wps_security_workaround(struct wpa_supplicant *wpa_s,
 
 	wpa_printf(MSG_DEBUG, "WPS: AP found from BSS table");
 
-	ie = wpa_bss_get_ie(bss, WLAN_EID_RSN);
+	ie = wpa_bss_get_rsne(wpa_s, bss, ssid, false);
 	if (ie && wpa_parse_wpa_ie(ie, 2 + ie[1], &adv) == 0) {
 		wpa2 = 1;
 		if (adv.pairwise_cipher & WPA_CIPHER_CCMP)
@@ -396,6 +396,8 @@ static int wpa_supplicant_wps_cred(void *ctx,
 			os_free(buf);
 		}
 
+		wifi_wpa_send_event_with_name(WIFI_WPA_WPS_CRED, (void *)cred,	/* GD modify */
+						sizeof(struct wps_credential), wpa_s->ifname);
 		wpas_notify_wps_credential(wpa_s, cred);
 	} else
 		wpa_msg(wpa_s, MSG_INFO, WPS_EVENT_CRED_RECEIVED);
@@ -619,6 +621,8 @@ static void wpa_supplicant_wps_event_m2d(struct wpa_supplicant *wpa_s,
 	wpa_msg(wpa_s, MSG_INFO, WPS_EVENT_M2D
 		"dev_password_id=%d config_error=%d",
 		m2d->dev_password_id, m2d->config_error);
+	wifi_wpa_send_event_with_name(WIFI_WPA_WPS_ERROR,		/* GD modify */
+					(void*)WPS_FAIL_M2D, 0, wpa_s->ifname);
 	wpas_notify_wps_event_m2d(wpa_s, m2d);
 #ifdef CONFIG_P2P
 	if (wpa_s->p2pdev && wpa_s->p2pdev != wpa_s) {
@@ -679,6 +683,8 @@ static void wpa_supplicant_wps_event_fail(struct wpa_supplicant *wpa_s,
 	eloop_register_timeout(0, 100000, wpas_wps_clear_timeout, wpa_s, NULL);
 
 	wpas_notify_wps_event_fail(wpa_s, fail);
+	wifi_wpa_send_event_with_name(WIFI_WPA_WPS_ERROR,		/* GD modify */
+					(void*)WPS_FAIL_UNSPEC, 0, wpa_s->ifname);
 	wpas_p2p_wps_failed(wpa_s, fail);
 }
 
@@ -733,6 +739,7 @@ static void wpa_supplicant_wps_event_success(struct wpa_supplicant *wpa_s)
 	wpa_msg(wpa_s, MSG_INFO, WPS_EVENT_SUCCESS);
 	wpa_s->wps_success = 1;
 	wpas_notify_wps_event_success(wpa_s);
+	wifi_wpa_send_event_with_name(WIFI_WPA_WPS_SUCCESS, NULL, 0, wpa_s->ifname);	/* GD modify */
 	if (wpa_s->current_ssid)
 		wpas_clear_temp_disabled(wpa_s, wpa_s->current_ssid, 1);
 	wpa_s->consecutive_conn_failures = 0;
@@ -1014,6 +1021,8 @@ static void wpas_wps_timeout(void *eloop_ctx, void *timeout_ctx)
 	 * during an EAP-WSC exchange).
 	 */
 	wpas_notify_wps_event_fail(wpa_s, &data.fail);
+	wifi_wpa_send_event_with_name(WIFI_WPA_WPS_ERROR,		/* GD modify */
+					(void*)WPS_FAIL_UNSPEC, 0, wpa_s->ifname);
 	wpa_s->supp_pbc_active = false;
 	wpa_s->wps_overlap = false;
 	wpas_clear_wps(wpa_s);
@@ -1360,6 +1369,8 @@ void wpas_wps_pbc_overlap(struct wpa_supplicant *wpa_s)
 	 * during an EAP-WSC exchange).
 	 */
 	wpas_notify_wps_event_fail(wpa_s, &data.fail);
+	wifi_wpa_send_event_with_name(WIFI_WPA_WPS_ERROR,		/* GD modify */
+				(void*)WPS_FAIL_UNSPEC, 0, wpa_s->ifname);
 }
 
 /* Cancel the wps pbc/pin requests */
@@ -1377,7 +1388,7 @@ int wpas_wps_cancel(struct wpa_supplicant *wpa_s)
 		wpa_printf(MSG_DEBUG, "WPS: Cancel operation - cancel scan");
 		wpa_supplicant_cancel_scan(wpa_s);
 		wpas_clear_wps(wpa_s);
-	} else if (wpa_s->wpa_state >= WPA_ASSOCIATED) {
+	} else if (wpa_s->wpa_state >= WPA_ASSOCIATING) {
 		wpa_printf(MSG_DEBUG, "WPS: Cancel operation - "
 			   "deauthenticate");
 		wpa_s->own_disconnect_req = 1;
@@ -1554,7 +1565,7 @@ static void wpas_wps_set_uuid(struct wpa_supplicant *wpa_s,
 			uuid_random(wps->uuid);
 			src = "based on random data";
 		} else {
-			uuid_gen_by_mac_addr(wpa_s->own_addr, wps->uuid); /* GD modify */
+			uuid_gen_mac_addr(wpa_s->own_addr, wps->uuid);
 			src = "based on MAC address";
 		}
 	} else {
@@ -1712,6 +1723,7 @@ void wpas_wps_deinit(struct wpa_supplicant *wpa_s)
 #endif /* CONFIG_WPS_ER */
 
 	wps_registrar_deinit(wpa_s->wps->registrar);
+	dh5_free(wpa_s->wps->dh_ctx);
 	wpabuf_free(wpa_s->wps->dh_pubkey);
 	wpabuf_free(wpa_s->wps->dh_privkey);
 	wpabuf_free(wpa_s->wps->dev.vendor_ext_m1);

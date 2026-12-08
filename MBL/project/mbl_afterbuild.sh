@@ -7,7 +7,7 @@ OPENOCD_PATH=$5
 AESK=$6
 
 ALGO_HASH=SHA256
-TARGET=MBL
+TARGET=mbl
 
 if [[ ${ALGO_SIGN} != "ECDSA256" &&  ${ALGO_SIGN} != "ED25519" ]]; then
     echo ALGO_SIGN must be "ECDSA256" or "ED25519"!
@@ -137,10 +137,9 @@ else
 fi
 
 OPENOCD="${OPENOCD_PATH}/openocd"
-LINKCFG="$PWD/../openocd_gdlink.cfg"
-#LINKCFG="$PWD/../openocd_jlink.cfg"
+LINKCFG="${ROOT}/MBL/project/eclipse/openocd_gdlink.cfg"
+#LINKCFG="${ROOT}/MBL/project/eclipse/openocd_jlink.cfg"
 
-#${OPENOCD} -f ${LINKCFG} -c "program ${DOWNLOAD_BIN} 0x08000000 verify exit;"
 echo "Download image use the follow command: "
-echo "${OPENOCD} -f ${LINKCFG} -c \"program ${OUTPUT_PATH}/${DOWNLOAD_BIN} 0x08000000 verify exit;\""
+echo "${OPENOCD} -f ${LINKCFG} -c \"program ${DOWNLOAD_BIN} 0x08000000 verify exit;\""
 

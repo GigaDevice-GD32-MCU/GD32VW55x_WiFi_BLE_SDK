@@ -6,7 +6,7 @@
 */
 
 /*
-    Copyright (c) 2023, GigaDevice Semiconductor Inc.
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
 
     Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:
@@ -45,12 +45,8 @@ extern "C" {
 #endif
 
 // defined in project file
-// #define PLATFORM_OS_UCOS
 // #define PLATFORM_OS_FREERTOS
-// #define PLATFORM_OS_AOS_RHINO
 // #define PLATFORM_OS_RTTHREAD
-// #define PLATFORM_OS_LITEOS
-// #define PLATFORM_OS_MBEDOS
 // #define PLATFORM_OS_THREADX
 
 /* Use a guard to ensure the following few definitions are'nt included in

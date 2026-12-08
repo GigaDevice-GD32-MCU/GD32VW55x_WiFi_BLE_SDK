@@ -338,20 +338,43 @@ oscore_prepare_aad(const uint8_t *external_aad_buffer,
  * oscore_generate_nonce
  *
  * Creates Nonce
+ * See https://datatracker.ietf.org/doc/html/rfc8613#section-5.2 and Figure 8.
  */
 void
 oscore_generate_nonce(cose_encrypt0_t *ptr,
                       oscore_ctx_t *ctx,
                       uint8_t *buffer,
                       uint8_t size) {
+  size_t tmp_len;
+
   memset(buffer, 0, size);
-  buffer[0] = (uint8_t)(ptr->key_id.length);
-  memcpy(&(buffer[((size - 5) - ptr->key_id.length)]),
-         ptr->key_id.s,
-         ptr->key_id.length);
-  memcpy(&(buffer[size - ptr->partial_iv.length]),
-         ptr->partial_iv.s,
-         ptr->partial_iv.length);
+  /* ID_PIV */
+  if (ptr->key_id.length > size - 6UL) {
+    tmp_len = size - 6;
+  } else {
+    tmp_len = ptr->key_id.length;
+  }
+  if (ptr->key_id.s)
+    memcpy(&(buffer[((size - 5) - tmp_len)]),
+           ptr->key_id.s,
+           tmp_len);
+  /* S */
+  buffer[0] = (uint8_t)tmp_len;
+  /* PIV */
+  if (ptr->partial_iv.length > size) {
+    tmp_len = size;
+  } else {
+    tmp_len = ptr->partial_iv.length;
+  }
+  if (tmp_len > 5) {
+    tmp_len = 5;
+  }
+  if (tmp_len) {
+    memcpy(&(buffer[size - tmp_len]),
+           ptr->partial_iv.s,
+           tmp_len);
+  }
+  /* XOR */
   for (int i = 0; i < size; i++) {
     buffer[i] = buffer[i] ^ (uint8_t)ctx->common_iv->s[i];
   }
@@ -384,8 +407,12 @@ oscore_validate_sender_seq(oscore_recipient_ctx_t *ctx, cose_encrypt0_t *cose) {
   } else if (incoming_seq > ctx->last_seq) {
     /* Update the replay window */
     uint64_t shift = incoming_seq - ctx->last_seq;
-    ctx->sliding_window = ctx->sliding_window << shift;
     /* bitfield. B0 biggest seq seen.  B1 seq-1 seen, B2 seq-2 seen etc. */
+    if (shift >= ctx->osc_ctx->replay_window_size || shift >= 64) {
+      ctx->sliding_window = 0;
+    } else {
+      ctx->sliding_window <<= shift;
+    }
     ctx->sliding_window |= 1;
     ctx->last_seq = incoming_seq;
   } else if (incoming_seq == ctx->last_seq) {
@@ -393,14 +420,14 @@ oscore_validate_sender_seq(oscore_recipient_ctx_t *ctx, cose_encrypt0_t *cose) {
                   incoming_seq);
     return 0;
   } else { /* incoming_seq < last_seq */
-    uint64_t shift = ctx->last_seq - incoming_seq - 1;
+    uint64_t shift = ctx->last_seq - incoming_seq;
     uint64_t pattern;
 
-    if (shift > ctx->osc_ctx->replay_window_size || shift > 63) {
-      coap_log_warn("OSCORE: Replay protection, SEQ outside of replay window (%"
-                    PRIu64 " %" PRIu64 ")\n",
-                    ctx->last_seq,
-                    incoming_seq);
+    if (shift >= ctx->osc_ctx->replay_window_size || shift >= 64) {
+      coap_log_warn(
+          "OSCORE: Replay protection, SEQ outside of replay window (%" PRIu64
+          " %" PRIu64 ")\n",
+          ctx->last_seq, incoming_seq);
       return 0;
     }
     /* seq + replay_window_size > last_seq */

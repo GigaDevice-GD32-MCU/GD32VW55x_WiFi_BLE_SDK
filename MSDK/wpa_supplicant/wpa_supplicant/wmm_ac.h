@@ -160,6 +160,7 @@ struct wmm_ac_ts_setup_params {
 	int surplus_bandwidth_allowance;
 };
 
+#ifndef CONFIG_NO_WMM_AC /* GD modify */
 void wmm_ac_notify_assoc(struct wpa_supplicant *wpa_s, const u8 *ies,
 			 size_t ies_len, const struct wmm_params *wmm_params);
 void wmm_ac_notify_disassoc(struct wpa_supplicant *wpa_s);
@@ -172,5 +173,25 @@ int wpas_wmm_ac_status(struct wpa_supplicant *wpa_s, char *buf, size_t buflen);
 void wmm_ac_save_tspecs(struct wpa_supplicant *wpa_s);
 void wmm_ac_clear_saved_tspecs(struct wpa_supplicant *wpa_s);
 int wmm_ac_restore_tspecs(struct wpa_supplicant *wpa_s);
+#else /* CONFIG_NO_WMM_AC */
+static inline void wmm_ac_notify_assoc(struct wpa_supplicant *wpa_s,
+				       const u8 *ies, size_t ies_len,
+				       const struct wmm_params *wmm_params)
+{
+}
+static inline void wmm_ac_notify_disassoc(struct wpa_supplicant *wpa_s)
+{
+}
+static inline void wmm_ac_save_tspecs(struct wpa_supplicant *wpa_s)
+{
+}
+static inline void wmm_ac_clear_saved_tspecs(struct wpa_supplicant *wpa_s)
+{
+}
+static inline int wmm_ac_restore_tspecs(struct wpa_supplicant *wpa_s)
+{
+	return 0;
+}
+#endif /* CONFIG_NO_WMM_AC */
 
 #endif /* WMM_AC_H */
