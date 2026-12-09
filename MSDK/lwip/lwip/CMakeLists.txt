@@ -36,6 +36,7 @@ set(lwipcore4_SRCS
     ${LWIP_DIR}/src/core/ipv4/ip4_frag.c
     ${LWIP_DIR}/src/core/ipv4/ip4.c
     ${LWIP_DIR}/src/core/ipv4/ip4_addr.c
+    ${LWIP_DIR}/src/core/ipv4/ip4_napt.c
 )
 
 # APIFILES: The files which implement the sequential and socket APIs.
@@ -55,6 +56,8 @@ set(lwipapi_SRCS
 
 set(lwipport_SRCS
     ${LWIP_DIR}/port/dhcpd.c
+    ${LWIP_DIR}/port/dnsd.c
+    ${LWIP_DIR}/port/httpd_post.c
     ${LWIP_DIR}/port/sys_arch.c
     ${LWIP_DIR}/port/wifi_netif.c
 )
@@ -81,9 +84,12 @@ set(lwipnetif_SRCS
 
 # AppFiles
 set(lwipapp_SRCS
+    ${LWIP_DIR}/demo/lwip_sockets_demo.c
     ${LWIP_DIR}/src/apps/altcp_tls/altcp_tls_mbedtls.c
     ${LWIP_DIR}/src/apps/altcp_tls/altcp_tls_mbedtls_mem.c
     ${LWIP_DIR}/src/apps/http/http_client.c
+    ${LWIP_DIR}/src/apps/http/fs.c
+    ${LWIP_DIR}/src/apps/http/httpd.c
     ${LWIP_DIR}/src/apps/mqtt/mqtt.c
     ${LWIP_DIR}/src/apps/mqtt/mqtt5.c
     ${LWIP_DIR}/src/apps/sntp/sntp.c
@@ -122,6 +128,7 @@ target_link_libraries(lwIP
     wifi_api
     rtos_api
     wifi_mgmt_api
+    bsp_api
     riscv_api
     util_api
     mbedtls_api

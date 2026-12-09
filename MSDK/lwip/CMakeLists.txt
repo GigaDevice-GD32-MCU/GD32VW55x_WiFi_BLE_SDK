@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.15)
 
 add_subdirectory(lwip)
 
-add_subdirectory(iperf3)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/iperf3/CMakeLists.txt" OR NOT CONFIG_STATIC_LIB_BUILDED)
+    add_subdirectory(iperf3)
+else()
+    message(STATUS "iperf3 source build unavailable; using prebuilt iperf3 library")
+endif()
 
 add_subdirectory(sntp)
 add_subdirectory(tinyws)

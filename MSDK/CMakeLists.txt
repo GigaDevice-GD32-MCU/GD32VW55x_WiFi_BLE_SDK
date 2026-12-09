@@ -16,9 +16,18 @@ add_definitions(
 
 if (CONFIG_BLE_FEATURE STREQUAL "MIN")
     set(ble_lib ble)
+    set(ble_config_dir config)
 else ()
     set(ble_lib ble_max)
+    set(ble_config_dir config_max)
 endif ()
+
+# Select the header before module compilation, not in the later image pre-build step.
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/blesw/src/export/${ble_config_dir}/ble_config.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/blesw/src/export/ble_config.h"
+    COPYONLY
+)
 
 add_compile_options (
     -fno-unroll-loops
@@ -61,17 +70,29 @@ endif ()
 
 add_custom_target(static_libs)
 
-add_subdirectory(blesw)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/blesw/CMakeLists.txt" OR NOT CONFIG_STATIC_LIB_BUILDED)
+    add_subdirectory(blesw)
+else()
+    msdk_agg_api(gd32vw55x_ble_api blesw/src/export blesw/src/export/${ble_config_dir})
+endif()
 add_subdirectory(ble)
 add_subdirectory(FatFS)
 add_subdirectory(lwip)
-add_subdirectory(macsw)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/macsw/CMakeLists.txt" OR NOT CONFIG_STATIC_LIB_BUILDED)
+    add_subdirectory(macsw)
+else()
+    msdk_agg_api(wifi_api macsw/export macsw/import)
+endif()
 add_subdirectory(mbedtls)
 add_subdirectory(plf)
 add_subdirectory(rtos)
 add_subdirectory(util)
 add_subdirectory(wifi_manager)
-add_subdirectory(gdfunc)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/gdfunc/CMakeLists.txt" OR NOT CONFIG_STATIC_LIB_BUILDED)
+    add_subdirectory(gdfunc)
+else()
+    message(STATUS "gdfunc source build unavailable; skipping source targets")
+endif()
 add_subdirectory(wpa_supplicant)
 
 if (APP)

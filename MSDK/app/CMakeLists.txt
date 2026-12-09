@@ -10,6 +10,7 @@ target_include_directories(${TARGET_EXE}
 target_sources(${TARGET_EXE}
     PRIVATE
         atcmd.c
+        atcmd_ota_demo/atcmd_dfu.c
         ../ble/app/ble_init.c
         cmd_shell.c
         iperf.c
@@ -20,6 +21,7 @@ target_sources(${TARGET_EXE}
         watchdog.c
     )
 
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmd_rftest.c" OR NOT CONFIG_STATIC_LIB_BUILDED)
 add_library(rftest_static STATIC EXCLUDE_FROM_ALL)
 set_property(TARGET rftest_static PROPERTY INCLUDE_DIRECTORIES "")
 
@@ -79,3 +81,6 @@ set_target_properties(rftest_static PROPERTIES
 )
 
 add_dependencies(static_libs rftest_static)
+else()
+    message(STATUS "RF test source build unavailable; using prebuilt rftest library")
+endif()

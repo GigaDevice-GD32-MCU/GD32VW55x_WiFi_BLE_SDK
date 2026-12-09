@@ -67,6 +67,9 @@
 
 点击F5进行调试，同时加载了MBL和MSDK的符号表，另外支持GDLink 和 Jlink两种方式，以及调试时还可以选择是否需要重新Download。
 
+Cortex-Debug GDLink/JLink 使用 MSDK ELF 作为主程序，并附加 MBL ELF 符号。
+启动前需完成两者的编译和固件下载；这两个配置不会自动烧录。
+
 - GDB调试 (GDLink, with Download)
 - GDB调试 (GDLink)
 - GDB调试 (JLink, with Download)

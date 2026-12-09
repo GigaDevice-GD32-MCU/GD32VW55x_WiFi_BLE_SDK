@@ -59,6 +59,10 @@ cmake_build.bat app clean
 ./cmake_build.sh app clean
 ```
 - The first build will extract the toolchain
+- `CONFIG_STATIC_LIB_BUILDED=ON` (default) uses prebuilt libraries. Source-only
+  subdirectories for RF, WPAS, Mesh Smart and gdfunc are skipped when their
+  `CMakeLists.txt` files are absent. Building with `CONFIG_STATIC_LIB_BUILDED=OFF`
+  requires those source build files.
 
 3. Firmware locations
 - Full flash firmware:

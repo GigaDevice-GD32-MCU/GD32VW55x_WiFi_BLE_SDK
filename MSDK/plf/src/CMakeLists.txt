@@ -22,6 +22,7 @@ target_sources(bsp
         uart/ble_uart.c
         dsp.c
         wdt/wdt.c
+        spi/spi.c
         spi_i2s/spi_i2s.c
         adc/adc.c
 )
@@ -38,6 +39,7 @@ set(BSP_INCLUDE_REL_PATHS
     trng
     uart
     wdt
+    spi
     spi_i2s
     adc
 )
@@ -58,4 +60,8 @@ target_link_libraries(bsp
 
 msdk_agg_module(bsp)
 
-add_subdirectory(rf)
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/rf/CMakeLists.txt" OR NOT CONFIG_STATIC_LIB_BUILDED)
+    add_subdirectory(rf)
+else()
+    message(STATUS "RF source build unavailable; using prebuilt rf library")
+endif()
