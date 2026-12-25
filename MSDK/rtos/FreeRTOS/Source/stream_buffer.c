@@ -60,7 +60,7 @@
 
 /* If the user has not provided application specific Rx notification macros,
  * or #defined the notification macros away, then provide default implementations
- * that uses task notifications. */
+ * that use task notifications. */
     #ifndef sbRECEIVE_COMPLETED
         #define sbRECEIVE_COMPLETED( pxStreamBuffer )                                 \
     do                                                                                \
@@ -145,18 +145,21 @@
  */
     #ifndef sbSEND_COMPLETED
         #define sbSEND_COMPLETED( pxStreamBuffer )                                  \
-    vTaskSuspendAll();                                                              \
+    do                                                                              \
     {                                                                               \
-        if( ( pxStreamBuffer )->xTaskWaitingToReceive != NULL )                     \
+        vTaskSuspendAll();                                                          \
         {                                                                           \
-            ( void ) xTaskNotifyIndexed( ( pxStreamBuffer )->xTaskWaitingToReceive, \
-                                         ( pxStreamBuffer )->uxNotificationIndex,   \
-                                         ( uint32_t ) 0,                            \
-                                         eNoAction );                               \
-            ( pxStreamBuffer )->xTaskWaitingToReceive = NULL;                       \
+            if( ( pxStreamBuffer )->xTaskWaitingToReceive != NULL )                 \
+            {                                                                       \
+                ( void ) xTaskNotifyIndexed( ( pxStreamBuffer )->xTaskWaitingToReceive, \
+                                             ( pxStreamBuffer )->uxNotificationIndex, \
+                                             ( uint32_t ) 0,                        \
+                                             eNoAction );                           \
+                ( pxStreamBuffer )->xTaskWaitingToReceive = NULL;                   \
+            }                                                                       \
         }                                                                           \
-    }                                                                               \
-    ( void ) xTaskResumeAll()
+        ( void ) xTaskResumeAll();                                                  \
+    } while( 0 )
     #endif /* sbSEND_COMPLETED */
 
 /* If user has provided a per-instance send completed callback, then
@@ -224,11 +227,11 @@
 /* Bits stored in the ucFlags field of the stream buffer. */
     #define sbFLAGS_IS_MESSAGE_BUFFER          ( ( uint8_t ) 1 ) /* Set if the stream buffer was created as a message buffer, in which case it holds discrete messages rather than a stream. */
     #define sbFLAGS_IS_STATICALLY_ALLOCATED    ( ( uint8_t ) 2 ) /* Set if the stream buffer was created using statically allocated memory. */
-    #define sbFLAGS_IS_BATCHING_BUFFER         ( ( uint8_t ) 4 ) /* Set if the stream buffer was created as a batching buffer, meaning the receiver task will only unblock when the trigger level exceededs. */
+    #define sbFLAGS_IS_BATCHING_BUFFER         ( ( uint8_t ) 4 ) /* Set if the stream buffer was created as a batching buffer, meaning the receiver task will only unblock when the trigger level is exceeded. */
 
 /*-----------------------------------------------------------*/
 
-/* Structure that hold state information on the buffer. */
+/* Structure that holds state information on the buffer. */
 typedef struct StreamBufferDef_t
 {
     volatile size_t xTail;                       /* Index to the next item to read within the buffer. */
@@ -297,7 +300,7 @@ static size_t prvReadMessageFromBuffer( StreamBuffer_t * pxStreamBuffer,
  * If the stream buffer is being used as a message buffer, then writes an entire
  * message to the buffer.  If the stream buffer is being used as a stream
  * buffer then write as many bytes as possible to the buffer.
- * prvWriteBytestoBuffer() is called to actually send the bytes to the buffer's
+ * prvWriteBytesToBuffer() is called to actually send the bytes to the buffer's
  * data storage area.
  */
 static size_t prvWriteMessageToBuffer( StreamBuffer_t * const pxStreamBuffer,
@@ -324,7 +327,7 @@ static size_t prvReadBytesFromBuffer( StreamBuffer_t * pxStreamBuffer,
                                       size_t xTail ) PRIVILEGED_FUNCTION;
 
 /*
- * Called by both pxStreamBufferCreate() and pxStreamBufferCreateStatic() to
+ * Called by both xStreamBufferGenericCreate() and xStreamBufferGenericCreateStatic() to
  * initialise the members of the newly created stream buffer structure.
  */
 static void prvInitialiseNewStreamBuffer( StreamBuffer_t * const pxStreamBuffer,
@@ -482,6 +485,7 @@ static void prvInitialiseNewStreamBuffer( StreamBuffer_t * const pxStreamBuffer,
         {
             /* Statically allocated stream buffer. */
             ucFlags = sbFLAGS_IS_STATICALLY_ALLOCATED;
+            configASSERT( xBufferSizeBytes > 0 );
         }
 
         #if ( configASSERT_DEFINED == 1 )
@@ -605,6 +609,7 @@ BaseType_t xStreamBufferReset( StreamBufferHandle_t xStreamBuffer )
     StreamBuffer_t * const pxStreamBuffer = xStreamBuffer;
     BaseType_t xReturn = pdFAIL;
     StreamBufferCallbackFunction_t pxSendCallback = NULL, pxReceiveCallback = NULL;
+    UBaseType_t uxNotificationIndex;
 
     #if ( configUSE_TRACE_FACILITY == 1 )
         UBaseType_t uxStreamBufferNumber;
@@ -634,6 +639,8 @@ BaseType_t xStreamBufferReset( StreamBufferHandle_t xStreamBuffer )
             }
             #endif
 
+            uxNotificationIndex = pxStreamBuffer->uxNotificationIndex;
+
             prvInitialiseNewStreamBuffer( pxStreamBuffer,
                                           pxStreamBuffer->pucBuffer,
                                           pxStreamBuffer->xLength,
@@ -641,6 +648,8 @@ BaseType_t xStreamBufferReset( StreamBufferHandle_t xStreamBuffer )
                                           pxStreamBuffer->ucFlags,
                                           pxSendCallback,
                                           pxReceiveCallback );
+
+            pxStreamBuffer->uxNotificationIndex = uxNotificationIndex;
 
             #if ( configUSE_TRACE_FACILITY == 1 )
             {
@@ -667,6 +676,7 @@ BaseType_t xStreamBufferResetFromISR( StreamBufferHandle_t xStreamBuffer )
     BaseType_t xReturn = pdFAIL;
     StreamBufferCallbackFunction_t pxSendCallback = NULL, pxReceiveCallback = NULL;
     UBaseType_t uxSavedInterruptStatus;
+    UBaseType_t uxNotificationIndex;
 
     #if ( configUSE_TRACE_FACILITY == 1 )
         UBaseType_t uxStreamBufferNumber;
@@ -699,6 +709,8 @@ BaseType_t xStreamBufferResetFromISR( StreamBufferHandle_t xStreamBuffer )
             }
             #endif
 
+            uxNotificationIndex = pxStreamBuffer->uxNotificationIndex;
+
             prvInitialiseNewStreamBuffer( pxStreamBuffer,
                                           pxStreamBuffer->pucBuffer,
                                           pxStreamBuffer->xLength,
@@ -706,6 +718,8 @@ BaseType_t xStreamBufferResetFromISR( StreamBufferHandle_t xStreamBuffer )
                                           pxStreamBuffer->ucFlags,
                                           pxSendCallback,
                                           pxReceiveCallback );
+
+            pxStreamBuffer->uxNotificationIndex = uxNotificationIndex;
 
             #if ( configUSE_TRACE_FACILITY == 1 )
             {
@@ -1086,7 +1100,7 @@ size_t xStreamBufferReceive( StreamBufferHandle_t xStreamBuffer,
     }
     else if( ( pxStreamBuffer->ucFlags & sbFLAGS_IS_BATCHING_BUFFER ) != ( uint8_t ) 0 )
     {
-        /* Force task to block if the batching buffer contains less bytes than
+        /* Force task to block if the batching buffer contains fewer bytes than
          * the trigger level. */
         xBytesToStoreMessageLength = pxStreamBuffer->xTriggerLevelBytes;
     }
@@ -1378,10 +1392,10 @@ BaseType_t xStreamBufferIsFull( StreamBufferHandle_t xStreamBuffer )
 
     configASSERT( pxStreamBuffer );
 
-    /* This generic version of the receive function is used by both message
-     * buffers, which store discrete messages, and stream buffers, which store a
-     * continuous stream of bytes.  Discrete messages include an additional
-     * sbBYTES_TO_STORE_MESSAGE_LENGTH bytes that hold the length of the message. */
+    /* This function checks if the stream buffer is full.  Message buffers
+     * store discrete messages and reserve sbBYTES_TO_STORE_MESSAGE_LENGTH bytes
+     * to hold the length of the next message, whereas stream buffers store a
+     * continuous stream of bytes and do not reserve such bytes. */
     if( ( pxStreamBuffer->ucFlags & sbFLAGS_IS_MESSAGE_BUFFER ) != ( uint8_t ) 0 )
     {
         xBytesToStoreMessageLength = sbBYTES_TO_STORE_MESSAGE_LENGTH;
